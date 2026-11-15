@@ -290,12 +290,14 @@ function findingAsHtml(paragraph){
 }
 
 function sectionViewModes(id){
-  return id === 'overview' ? ['high', 'middle', 'comic', 'low'] : ['high', 'low'];
+  return id === 'overview' ? ['high', 'conversation', 'middle', 'comic', 'low'] : ['high', 'low'];
 }
 
 function sectionViews(id, label, highContent){
   sectionModes.set(id, 'high');
-  const middleTab = id === 'overview' ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Middle fidelity</button>' : '';
+  const conversationTab = id === 'overview' ? '<button id="overview-tab-conversation" type="button" role="tab" aria-selected="false" aria-controls="overview-conversation" tabindex="-1" data-section="overview" data-section-mode="conversation">Conversation</button>' : '';
+  const conversationPanel = id === 'overview' ? '<div id="overview-conversation" class="section-conversation" role="tabpanel" aria-labelledby="overview-tab-conversation" tabindex="0" hidden><p class="empty">Reload the page to load the conversation.</p></div>' : '';
+  const middleTab = id === 'overview' ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Map</button>' : '';
   const comicTab = id === 'overview' ? '<button id="overview-tab-comic" type="button" role="tab" aria-selected="false" aria-controls="overview-comic" tabindex="-1" data-section="overview" data-section-mode="comic">Comic</button>' : '';
   const comicPanel = id === 'overview' ? '<div id="overview-comic" class="section-comic" role="tabpanel" aria-labelledby="overview-tab-comic" tabindex="0" hidden>' +
     (globalThis.ClearFrameComic?.render() || '<p class="empty">The comic could not be loaded. Reload this page to try again.</p>') + '</div>' : '';
@@ -305,11 +307,14 @@ function sectionViews(id, label, highContent){
     '<p id="perspectivePrivacy" class="meme-privacy">Making a map sends the analysis and article references to OpenAI and uses your account. This is a separate request from making memes.</p>' +
     '<button type="button" id="generatePerspectives" class="generate-memes" data-generate-perspectives>Generate map</button></div></div>' : '';
   return '<div class="section-modes" role="tablist" aria-label="View for ' + escapeAttribute(label) + '">' +
-    '<button id="' + id + '-tab-high" type="button" role="tab" aria-selected="true" aria-controls="' + id + '-high" data-section="' + id + '" data-section-mode="high">High fidelity</button>' +
-    middleTab + comicTab +
-    '<button id="' + id + '-tab-low" type="button" role="tab" aria-selected="false" aria-controls="' + id + '-low" tabindex="-1" data-section="' + id + '" data-section-mode="low">Low fidelity</button></div>' +
-    '<div id="' + id + '-high" class="section-high" role="tabpanel" aria-labelledby="' + id + '-tab-high" tabindex="0">' + highContent + '</div>' +
-    middlePanel + comicPanel +
+    '<button id="' + id + '-tab-high" type="button" role="tab" aria-selected="true" aria-controls="' + id + '-high" data-section="' + id + '" data-section-mode="high">Text</button>' +
+    conversationTab + middleTab + comicTab +
+    '<button id="' + id + '-tab-low" type="button" role="tab" aria-selected="false" aria-controls="' + id + '-low" tabindex="-1" data-section="' + id + '" data-section-mode="low">Meme</button></div>' +
+    '<div id="' + id + '-high" class="section-high" role="tabpanel" aria-labelledby="' + id + '-tab-high" tabindex="0">' +
+    '<div class="text-detail-control"><span id="' + id + '-detail-quick">Quick impression</span>' +
+    '<input type="range" min="0" max="100" value="50" aria-label="Level of detail" aria-describedby="' + id + '-detail-quick ' + id + '-detail-full">' +
+    '<span id="' + id + '-detail-full">Full context</span></div>' + highContent + '</div>' +
+    conversationPanel + middlePanel + comicPanel +
     '<div id="' + id + '-low" class="section-low" role="tabpanel" aria-labelledby="' + id + '-tab-low" tabindex="0" hidden>' +
     '<div id="' + id + '-meme" class="section-meme"></div>' +
     '<div id="' + id + '-meme-controls" class="meme-controls">' +
@@ -319,6 +324,7 @@ function sectionViews(id, label, highContent){
 }
 
 function renderResults(data){
+  globalThis.ClearFrameConversation?.clear();
   if (perspectiveController) perspectiveController.abort();
   perspectiveController = null; perspectiveVersion += 1;
   perspectiveState = 'idle'; perspectiveError = '';
@@ -395,6 +401,7 @@ function renderResults(data){
     html += '<footer class="report-note">' + textAsHtml(data.structural_note) + '</footer>';
   }
   resultsEl.innerHTML = html + '</article>';
+  if (data.summary) globalThis.ClearFrameConversation?.mount($('#overview-conversation'), {data, getApiKey:() => keyEl.value.trim(), focusKey:() => keyEl.focus()});
   updateMemeControls();
   updatePerspectiveControls();
   if (data.perspective_map && data.summary) renderPerspectiveMap(data);
@@ -687,6 +694,7 @@ function parseResultsFile(text){
   // Preserve optional meme data; the catalog validator checks it before rendering.
   if (Object.hasOwn(data, 'meme_view')) normalized.meme_view = data.meme_view;
   if (Object.hasOwn(data, 'perspective_map')) normalized.perspective_map = data.perspective_map;
+  if (Object.hasOwn(data, 'socratic_conversation')) normalized.socratic_conversation = data.socratic_conversation;
   return normalized;
 }
 
@@ -859,6 +867,7 @@ $("#form").addEventListener("submit", async e => {
 
   // A new run takes precedence over a file still being read.
   runGeneration += 1;
+  globalThis.ClearFrameConversation?.clear();
   if (perspectiveController) perspectiveController.abort();
   perspectiveController = null; perspectiveVersion += 1;
   perspectiveState = 'idle'; perspectiveError = '';

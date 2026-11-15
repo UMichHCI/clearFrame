@@ -84,6 +84,19 @@ click **Compare articles**.
   **Low fidelity** tabs. High fidelity shows the full explanation and references;
   low fidelity shows that section's meme and one short sentence. You can mix the
   two views across sections. Switching tabs makes no model calls.
+  The summary's **Conversation** tab, before Middle fidelity, hosts a Socratic
+  discussion between all source countries in the results. Every submitted question
+  starts a newly shuffled round. Each country gets one sequential model request,
+  sees earlier completed replies, and speaks from the worldview supported by the
+  analysis. Replies stream into the thread with source links. Five countries means
+  five calls per question; opening the tab makes none. Failed turns are marked and
+  the round continues without retries or an extra moderator call.
+  `SOCRATIC_MODEL` defaults to `gpt-6.1-sol`; `SOCRATIC_REASONING` defaults to `low`.
+  Conversations persist across tabs and are included in Save results. Imported
+  transcripts reopen without calls; unfinished rounds are marked interrupted and
+  are not resumed. New comparisons stop the old conversation. The API key is never
+  included in a saved transcript. Saved results support discussion of the supplied
+  analysis and references, rather than independent reading of linked articles.
   The summary's **Comic** tab, immediately after **Middle fidelity**, displays
   the saved six-page Hormuz stick-figure comic as an example. It includes page
   navigation, full-size images, and expandable transcripts. Its images load only

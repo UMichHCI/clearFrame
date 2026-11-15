@@ -1,12 +1,12 @@
 ﻿"""
 ClearFrame â€” local web back end
 ===============================
-A tiny, zero-dependency HTTP + SSE backend over run.py's pipeline. It does two
-things and nothing more:
+A small HTTP + SSE backend over run.py's pipeline:
 
   1. Serves the web app and its latest saved results.
   2. Runs the pipeline on /run and STREAMS its terminal output to the browser,
      line by line, then a structured summary and expandable category details.
+  3. Generates alternate result views and streams country discussion rounds.
 
 The front end lives entirely in ./static â€” no markup, CSS, or JS in this file.
 
@@ -36,6 +36,7 @@ from openai import OpenAI
 
 from clearframe.memes import generate_meme_view, prepare_meme_input
 from clearframe.perspectives import generate_perspective_map
+from clearframe.conversation import prepare_context, stream_round
 from clearframe.prompts import CATEGORY_PLAIN_LABELS
 from clearframe.report import REPORT_PATH, write_results_html
 from run import run_clearframe_pipeline
@@ -334,16 +335,19 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/run":
             self._handle_run(self._read_json_body())
-        elif parsed.path in {"/memes", "/perspectives"}:
+        elif parsed.path in {"/memes", "/perspectives", "/conversation"}:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 length = 0
             if length > 1_000_000:
-                self._send_json({"error": "This results file is too large to generate a view."}, 413)
+                message = "This conversation is too large. Start a new conversation to continue." if parsed.path == "/conversation" else "This results file is too large to generate a view."
+                self._send_json({"error": message}, 413)
             else:
                 body = self._read_json_body()
-                if parsed.path == "/perspectives":
+                if parsed.path == "/conversation":
+                    self._handle_conversation(body)
+                elif parsed.path == "/perspectives":
                     self._handle_perspectives(body)
                 else:
                     self._handle_memes(body)
@@ -449,6 +453,47 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "Could not make the perspective map. Check your connection and OpenAI key, then try again. Your full results are still available."}, 502)
             return
         self._send_json({"perspective_map": perspective_map})
+
+    def _handle_conversation(self, body):
+        api_key = body.get("api_key")
+        if not isinstance(api_key, str) or not api_key.strip():
+            self._send_json({"error": "Enter your OpenAI key to join the conversation."}, 400)
+            return
+        question, rounds = body.get("question"), body.get("rounds", [])
+        if not isinstance(question, str) or not question.strip() or len(question) > 10000:
+            self._send_json({"error": "Enter a question of up to 10,000 characters."}, 400)
+            return
+        if not isinstance(rounds, list):
+            self._send_json({"error": "This conversation could not be read. Start a new conversation."}, 400)
+            return
+        try:
+            context, countries, references = prepare_context(body.get("results") or {})
+        except (ValueError, TypeError, AttributeError, KeyError):
+            self._send_json({"error": "These results do not contain readable country context for a conversation."}, 400)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        events = None
+        try:
+            with OpenAI(api_key=api_key.strip(), timeout=45, max_retries=0) as client:
+                events = stream_round(context, countries, references, question.strip(), rounds, client)
+                for event in events:
+                    self._sse(event)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except Exception:
+            try:
+                self._sse({"type": "error", "text": "The conversation was interrupted. Completed replies are still available."})
+            except OSError:
+                pass
+        finally:
+            if events is not None:
+                events.close()
 
     def _sse(self, event: dict):
         payload = f"data: {json.dumps(event)}\n\n".encode("utf-8")
