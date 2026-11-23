@@ -35,6 +35,7 @@ import pandas as pd
 from openai import OpenAI
 
 from clearframe.memes import generate_meme_view, prepare_meme_input
+from clearframe.comics import generate_comic_view
 from clearframe.perspectives import generate_perspective_map
 from clearframe.conversation import prepare_context, stream_round
 from clearframe.prompts import CATEGORY_PLAIN_LABELS
@@ -335,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/run":
             self._handle_run(self._read_json_body())
-        elif parsed.path in {"/memes", "/perspectives", "/conversation"}:
+        elif parsed.path in {"/memes", "/perspectives", "/conversation", "/comic"}:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -349,6 +350,8 @@ class Handler(BaseHTTPRequestHandler):
                     self._handle_conversation(body)
                 elif parsed.path == "/perspectives":
                     self._handle_perspectives(body)
+                elif parsed.path == "/comic":
+                    self._handle_comic(body)
                 else:
                     self._handle_memes(body)
         else:
@@ -440,6 +443,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "Could not make memes. Check your OpenAI key and account, then try again. Your full results are still available."}, 502)
             return
         self._send_json({"meme_view": view})
+
+    def _handle_comic(self, body):
+        api_key = body.get("api_key")
+        if not isinstance(api_key, str) or not api_key.strip():
+            self._send_json({"error": "Enter your OpenAI key to make a comic."}, 400)
+            return
+        try:
+            with OpenAI(api_key=api_key.strip(), timeout=180, max_retries=0) as client:
+                view = generate_comic_view(body.get("results") or {}, client)
+        except Exception:
+            self._send_json({"error": "Could not make the comic. Check your connection and OpenAI key, then try again."}, 502)
+            return
+        self._send_json({"comic_view": view})
 
     def _handle_perspectives(self, body):
         api_key = body.get("api_key")

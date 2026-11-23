@@ -232,9 +232,8 @@ async function copyResults(){
 }
 
 copyResultsBtn.onclick = copyResults;
-printResultsBtn.onclick = async () => {
+printResultsBtn.onclick = () => {
   if (!latestResults) return;
-  if (sectionModes.get('overview') === 'comic') await globalThis.ClearFrameComic?.ready($('#overview-comic'));
   window.print();
 };
 
@@ -300,7 +299,9 @@ function sectionViews(id, label, highContent){
   const middleTab = id === 'overview' ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Map</button>' : '';
   const comicTab = id === 'overview' ? '<button id="overview-tab-comic" type="button" role="tab" aria-selected="false" aria-controls="overview-comic" tabindex="-1" data-section="overview" data-section-mode="comic">Comic</button>' : '';
   const comicPanel = id === 'overview' ? '<div id="overview-comic" class="section-comic" role="tabpanel" aria-labelledby="overview-tab-comic" tabindex="0" hidden>' +
-    (globalThis.ClearFrameComic?.render() || '<p class="empty">The comic could not be loaded. Reload this page to try again.</p>') + '</div>' : '';
+    '<div class="comic-controls"><p class="comic-note">Make a stick-figure story from this comparison. This sends the analysis to OpenAI in one request.</p>' +
+    '<button type="button" class="generate-memes comic-generate">Generate comic</button>' +
+    '<p class="comic-status" role="status"></p></div><div class="comic-output"></div></div>' : '';
   const middlePanel = id === 'overview' ? '<div id="overview-middle" class="section-middle" role="tabpanel" aria-labelledby="overview-tab-middle" tabindex="0" hidden>' +
     '<div id="overview-map"></div><div id="perspectiveControls" class="meme-controls">' +
     '<p id="perspectiveStatus" class="meme-status" role="status" aria-live="polite"></p>' +
@@ -325,6 +326,7 @@ function sectionViews(id, label, highContent){
 
 function renderResults(data){
   globalThis.ClearFrameConversation?.clear();
+  globalThis.ClearFrameComic?.clear();
   if (perspectiveController) perspectiveController.abort();
   perspectiveController = null; perspectiveVersion += 1;
   perspectiveState = 'idle'; perspectiveError = '';
@@ -402,6 +404,9 @@ function renderResults(data){
   }
   resultsEl.innerHTML = html + '</article>';
   if (data.summary) globalThis.ClearFrameConversation?.mount($('#overview-conversation'), {data, getApiKey:() => keyEl.value.trim(), focusKey:() => keyEl.focus()});
+  if (data.summary) globalThis.ClearFrameComic?.mount($('#overview-comic'), {
+    data, getApiKey:() => keyEl.value.trim(), focusKey:() => keyEl.focus(), onChange:updatePrintAvailability,
+  });
   updateMemeControls();
   updatePerspectiveControls();
   if (data.perspective_map && data.summary) renderPerspectiveMap(data);
@@ -419,7 +424,6 @@ function showSectionMode(id, mode){
     button.tabIndex = selected ? 0 : -1;
     $('#' + id + '-' + option).hidden = !selected;
   }
-  if (mode === 'comic') globalThis.ClearFrameComic?.load($('#' + id + '-comic'));
   updateMemeControls();
   updatePerspectiveControls();
 }
@@ -428,7 +432,8 @@ function updatePrintAvailability(){
   const eligible = new Set(latestResults ? ClearFrameMemes.itemIds(latestResults) : []);
   const pendingMeme = [...sectionModes].some(([id, mode]) => mode === 'low' && eligible.has(id) && !renderedMemes.has(id));
   const pendingMap = sectionModes.get('overview') === 'middle' && perspectiveState !== 'ready';
-  printResultsBtn.disabled = !latestResults || pendingMeme || pendingMap;
+  const pendingComic = sectionModes.get('overview') === 'comic' && !latestResults?.comic_view;
+  printResultsBtn.disabled = !latestResults || pendingMeme || pendingMap || pendingComic;
 }
 
 function updateMemeControls(){
@@ -694,6 +699,7 @@ function parseResultsFile(text){
   // Preserve optional meme data; the catalog validator checks it before rendering.
   if (Object.hasOwn(data, 'meme_view')) normalized.meme_view = data.meme_view;
   if (Object.hasOwn(data, 'perspective_map')) normalized.perspective_map = data.perspective_map;
+  if (Object.hasOwn(data, 'comic_view')) normalized.comic_view = data.comic_view;
   if (Object.hasOwn(data, 'socratic_conversation')) normalized.socratic_conversation = data.socratic_conversation;
   return normalized;
 }
@@ -868,6 +874,7 @@ $("#form").addEventListener("submit", async e => {
   // A new run takes precedence over a file still being read.
   runGeneration += 1;
   globalThis.ClearFrameConversation?.clear();
+  globalThis.ClearFrameComic?.clear();
   if (perspectiveController) perspectiveController.abort();
   perspectiveController = null; perspectiveVersion += 1;
   perspectiveState = 'idle'; perspectiveError = '';

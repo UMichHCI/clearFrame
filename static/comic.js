@@ -1,437 +1,156 @@
-// Saved example comic. Images are requested only when its tab is opened.
+// The model writes a storyboard; the app draws the same visual vocabulary on every page.
 globalThis.ClearFrameComic = (() => {
-  const base = '/static/comics/hormuz-stick-figures-v1/';
-  const pages = [
-  {
-    "title": "WHO IS CAUSING THE CRISIS?",
-    "file": "page-01.png",
-    "panels": [
-      [
-        {
-          "speaker": "Caption",
-          "text": "A reader follows one question through the report."
-        },
-        {
-          "speaker": "READER balloon",
-          "text": "What would end the Hormuz crisis?"
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The NPR article acknowledges that the U.S. and Israel began the war."
-        },
-        {
-          "speaker": "READER",
-          "text": "So the story does not begin with shipping restrictions."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "NPR frames renewed U.S. strikes as protection and bargaining pressure."
-        },
-        {
-          "speaker": "U.S. figure",
-          "text": "Our pressure could bring Iran back to talks."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "Iran's state broadcaster reverses the explanation."
-        },
-        {
-          "speaker": "Iranian commander",
-          "text": "American military pressure and the blockade make shipping less secure."
-        }
-      ],
-      [
-        {
-          "speaker": "Labels",
-          "text": "U.S. policy frame: pressure could help\" and \"Press TV frame: pressure creates insecurity"
-        },
-        {
-          "speaker": "READER",
-          "text": "They disagree about what causes the problem and what counts as a response."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "A practical promise invites the next question."
-        },
-        {
-          "speaker": "READER",
-          "text": "If force might work, is that enough?"
-        }
-      ]
-    ]
-  },
-  {
-    "title": "THE ASSUMPTION UNDER THE TABLE",
-    "file": "page-02.png",
-    "panels": [
-      [
-        {
-          "speaker": "Caption",
-          "text": "Michael Singh is a former U.S. security official from the Bush administration."
-        },
-        {
-          "speaker": "Singh",
-          "text": "Words and force can both be used to seek negotiations."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The article presents attacks as available instruments of policy."
-        },
-        {
-          "speaker": "READER",
-          "text": "Force is already on the menu."
-        }
-      ],
-      [
-        {
-          "speaker": "READER",
-          "text": "Before choosing a tool, shouldn't we ask whether using it is justified?"
-        },
-        {
-          "speaker": "Caption",
-          "text": "A question about effectiveness can leave a question about permission unexamined."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The Omani comparison includes Iran's objection under the U.N. Charter."
-        },
-        {
-          "speaker": "Oman perspective",
-          "text": "We cannot assume attacks are justified merely because they might work."
-        }
-      ],
-      [
-        {
-          "speaker": "READER",
-          "text": "Reporting a legal objection does not prove it correct."
-        },
-        {
-          "speaker": "Caption",
-          "text": "It still makes permission to use force a separate issue."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "This is not an unconditional endorsement: NPR also acknowledges who began the war."
-        },
-        {
-          "speaker": "READER",
-          "text": "Who decides whether force may continue?"
-        }
-      ]
-    ]
-  },
-  {
-    "title": "SUCCESS IS NOT THE ONLY TEST",
-    "file": "page-03.png",
-    "panels": [
-      [
-        {
-          "speaker": "Caption",
-          "text": "The source article emphasizes Iranian responsiveness and lasting calm."
-        },
-        {
-          "speaker": "U.S. executive",
-          "text": "Would continued pressure produce talks and stable shipping?"
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The comparison from an Israeli publication raises a different test."
-        },
-        {
-          "speaker": "Congress figure",
-          "text": "Where is the authorization for continued military action?"
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The Jerusalem Post article describes a 60-day limit on unauthorized military action."
-        },
-        {
-          "speaker": "READER",
-          "text": "That question is separate from whether the attacks might help."
-        }
-      ],
-      [
-        {
-          "speaker": "Executive balloon",
-          "text": "Hostilities have ended."
-        },
-        {
-          "speaker": "Caption",
-          "text": "The comparison contrasts that claim with continuing attacks and a blockade."
-        }
-      ],
-      [
-        {
-          "speaker": "READER",
-          "text": "A useful result does not, by itself, answer the question of permission."
-        },
-        {
-          "speaker": "Caption",
-          "text": "The U.S. policy frame leaves officials more room to argue from expected benefits."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "Yet authorization is not the only question the comparison adds."
-        },
-        {
-          "speaker": "READER",
-          "text": "What if the terms of the bargain also need changing?"
-        }
-      ]
-    ]
-  },
-  {
-    "title": "WHO HAS TO CHANGE?",
-    "file": "page-04.png",
-    "panels": [
-      [
-        {
-          "speaker": "Caption",
-          "text": "Singh's explanation emphasizes Iranian divisions and the political risk of compromise."
-        },
-        {
-          "speaker": "Singh",
-          "text": "Iran's leaders may fear that compromise makes them look weak."
-        }
-      ],
-      [
-        {
-          "speaker": "Trump balloon",
-          "text": "A deal, or total surrender."
-        },
-        {
-          "speaker": "Caption",
-          "text": "The Omani comparison makes American demands another possible obstacle, without proving they caused the impasse."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The Saudi comparison in Okaz puts changes on both sides of the table."
-        },
-        {
-          "speaker": "Saudi Arabia",
-          "text": "Reopening shipping requires reciprocal restraint, not Iranian concessions alone."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "Okaz also raises a possible shared fund involving the International Maritime Organization."
-        },
-        {
-          "speaker": "Oman perspective",
-          "text": "Could shared arrangements help keep shipping reliable?"
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "NPR does allow for Iranian transit management. Negotiation is not absent."
-        },
-        {
-          "speaker": "READER",
-          "text": "The gap is how far American policy changes and shared oversight are explored."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "These are possible arrangements, not an agreement the report says happened."
-        },
-        {
-          "speaker": "READER",
-          "text": "While leaders bargain, who bears the cost?"
-        }
-      ]
-    ]
-  },
-  {
-    "title": "WHOSE PAIN COUNTS?",
-    "file": "page-05.png",
-    "panels": [
-      [
-        {
-          "speaker": "Caption",
-          "text": "The source article gives attention to Americans facing higher food and gasoline prices."
-        },
-        {
-          "speaker": "U.S. parent",
-          "text": "Our everyday costs keep rising."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The article links that hardship to Republican electoral risk."
-        },
-        {
-          "speaker": "Republican lawmaker",
-          "text": "Higher prices could leave us vulnerable in November."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The comparison brings families' basic needs and farmers' unaffordable supplies into view."
-        },
-        {
-          "speaker": "Family member",
-          "text": "We need enough food."
-        },
-        {
-          "speaker": "Farmer",
-          "text": "I cannot afford basic supplies."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "A warning cited in the comparison widens attention to hunger and poverty."
-        },
-        {
-          "speaker": "READER",
-          "text": "Their hardship matters even when they cannot vote in U.S. elections."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "The analysis does not say American suffering is unreal."
-        },
-        {
-          "speaker": "READER",
-          "text": "It asks whether suffering elsewhere should independently constrain continued fighting."
-        }
-      ],
-      [
-        {
-          "speaker": "Caption",
-          "text": "Domestic political costs are only part of the picture."
-        },
-        {
-          "speaker": "READER",
-          "text": "An acceptable way out—for whom?"
-        }
-      ]
-    ]
-  },
-  {
-    "title": "A WIDER WAY OUT",
-    "file": "page-06.png",
-    "panels": [
-      [
-        {
-          "speaker": "Caption",
-          "text": "The reader returns to the original question with a wider set of tests."
-        },
-        {
-          "speaker": "READER",
-          "text": "What would end the Hormuz crisis?"
-        }
-      ],
-      [
-        {
-          "speaker": "U.S. policy-frame figure",
-          "text": "Would our pressure produce talks and lasting calm?"
-        },
-        {
-          "speaker": "Iran state-media-frame figure",
-          "text": "Is American pressure itself creating insecurity?"
-        }
-      ],
-      [
-        {
-          "speaker": "Oman perspective",
-          "text": "Permission to use force cannot be assumed."
-        },
-        {
-          "speaker": "READER",
-          "text": "The Israeli comparison also asks about congressional authority."
-        }
-      ],
-      [
-        {
-          "speaker": "Saudi Arabia",
-          "text": "Both sides may need to change."
-        },
-        {
-          "speaker": "Oman perspective",
-          "text": "American terms and shared arrangements also belong in the discussion."
-        }
-      ],
-      [
-        {
-          "speaker": "READER",
-          "text": "Whose costs count, and who gets to set the limits?"
-        },
-        {
-          "speaker": "Caption",
-          "text": "Shipping, power, permission, bargaining terms, and human hardship all enter the picture."
-        }
-      ],
-      [
-        {
-          "speaker": "READER",
-          "text": "I can see what each explanation brings forward—and what it leaves less examined."
-        },
-        {
-          "speaker": "Caption",
-          "text": "Coverage patterns do not establish journalists' intentions or a whole country's consensus."
-        }
-      ]
-    ]
-  }
-];
-  const escape = value => String(value).replace(/[&<>"']/g, character => ({
-    '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-  }[character]));
-  function render(){
-    const navigation = pages.map((page,index) => '<a href="#comic-page-' + (index+1) + '" aria-label="Go to comic page ' + (index+1) + '">' + (index+1) + '</a>').join('');
-    return '<div class="comic-report"><header class="comic-heading"><p class="eyebrow">Example comic · Strait of Hormuz</p>' +
-      '<h3>Hormuz: a wider picture</h3><p>A six-page stick-figure story based on the saved ClearFrame comparison. Dialogue is reconstructed from the analysis.</p></header>' +
-      '<nav class="comic-contents" aria-label="Comic pages">' + navigation + '</nav>' +
-      pages.map((page,index) => {
-        const number = index+1, src = base+page.file;
-        const transcript = page.panels.map(panel => '<li>' + panel.map(line => '<p><strong>' + escape(line.speaker) + ':</strong> ' + escape(line.text) + '</p>').join('') + '</li>').join('');
-        return '<section class="comic-page" id="comic-page-' + number + '" aria-labelledby="comic-heading-' + number + '">' +
-          '<h4 id="comic-heading-' + number + '">Page ' + number + ' of ' + pages.length + ' · ' + escape(page.title) + '</h4>' +
-          '<figure><a href="' + src + '" target="_blank" rel="noopener noreferrer" title="Open page ' + number + ' at full size">' +
-          '<img data-comic-src="' + src + '" width="1199" height="1312" alt="Comic page ' + number + ': ' + escape(page.title) + '. A text transcript is available below."></a>' +
-          '<figcaption><a href="' + src + '" target="_blank" rel="noopener noreferrer">Open full-size page</a></figcaption></figure>' +
-          '<details class="comic-transcript"><summary>Read transcript</summary><ol>' + transcript + '</ol></details></section>';
-      }).join('') + '</div>';
-  }
-  function load(panel){
-    panel.querySelectorAll('img[data-comic-src]').forEach(image => {
-      image.src = image.dataset.comicSrc;
-      delete image.dataset.comicSrc;
-    });
-  }
-  async function ready(panel){
-    load(panel);
-    await Promise.all([...panel.querySelectorAll('img')].map(image => image.decode().catch(() => {})));
-  }
-  return { render, load, ready };
-})();
+  const props = {
+    newspaper: '<path d="M-25-29H17V24H-25Z M17-20H25V19Q25 24 17 24 M-16-20H8 M-16-10H-5V4H-16Z M1-8H8 M1-2H8 M-16 11H8 M-16 17H8"/>',
+    table: '<path d="M-32 2H32V9H-32Z M-24 9V30 M24 9V30 M-10-1V-10H10V-1 M-7-6H6"/>',
+    door: '<path d="M-20 29V-31H21V29 M-17-26L10-19V27L-17 30Z M2 3H5 M-27 30H29"/>',
+    ship: '<path d="M-33 8H34L23 23H-24Z M-19 8V-1H13V8 M-15-1V-12H-2V-1 M-9-12V-21 M-34 28Q-24 23-14 28T6 28T26 28T42 28"/>',
+    scales: '<path d="M0-26V27 M-20 27H20 M-27-15L27-20 M-24-15L-35 7H-13Z M24-20L13 2H35Z M-35 7Q-24 20-13 7 M13 2Q24 15 35 2"/>',
+    chart: '<path d="M-31-27H31V21H-31Z M-20-17V11H20 M-13 4L-4-3L4 2L18-13 M10-13H18V-6 M0 21V30 M-14 30H14"/>',
+    clock: '<circle cx="0" cy="0" r="25"/><path d="M0-16V0L12 8 M0-22V-20 M21 0H23 M0 20V22 M-22 0H-20"/>',
+    house: '<path d="M-33-3L0-29L33-3 M-25-8V27H25V-8 M-5 27V7H7V27 M-18 1H-10V10H-18Z M13 1H20V10H13Z"/>',
+    basket: '<path d="M-29 0H29L22 24H-22Z M-19 0Q-10-25 0-6Q11-27 20 0 M-14 6L-10 18 M0 6V18 M14 6L10 18"/>',
+    sign: '<path d="M-25-25H16L29-11L16 3H-25Z M0 3V28 M-15-11H15 M9-16L15-11L9-6"/>',
+    road: '<path d="M-30 29L-8 4L-26-23 M28 29L9 4L27-23 M0 26V20 M0 12V7 M0-1V-7 M0-13V-19"/>',
+    microphone: '<rect x="-7" y="-26" width="14" height="27" rx="7"/><path d="M-14-10V-4A14 14 0 0 0 14-4V-10 M0 10V26 M-14 26H14 M-5-15H5 M-5-9H5"/>',
+    factory: '<path d="M-30 25V-3L-13-13V-3L5-13V-3L18-11V-26H26V25Z M-22 6H-15V15H-22Z M-6 6H1V15H-6Z M10 6H17V15H10Z"/>',
+    barrier: '<path d="M-32-13H33V1H-32Z M-24 1V26 M25 1V26 M-24-13L-12 1 M-4-13L8 1 M16-13L28 1"/>',
+    box: '<path d="M-26-14L0-26L27-14V16L0 28L-26 16Z M-26-14L0-2L27-14 M0-2V28 M-13-20L13-8"/>',
+  };
 
+  const poses = {
+    stand: 'M-18 20L0 5L18 20 M-15 42L0 25L15 42',
+    point: 'M-18 20L0 5L18-1L36-5 M33-8L36-5L32-3 M-15 42L0 25L15 42',
+    question: 'M-23 1L-16 14L0 5L16 14L23 1 M-15 42L0 25L15 42',
+    think: 'M-10-4L-17 11L0 5L13 20L-3 20 M-11 42L0 25L18 42',
+    walk: 'M-19 8L0 5L12 17L24 10 M-21 39L0 25L12 33L23 43',
+    hold: 'M-20 6L-15 19L0 5L15 19L20 6 M-15 42L0 25L15 42',
+    raise: 'M-18 20L0 5L14-6L17-23 M-15 42L0 25L15 42',
+  };
+
+  function characterArt(character, x, facing, color){
+    const pose = Object.hasOwn(poses, character.pose) ? poses[character.pose] : poses.stand;
+    const isReader = character.name.toLowerCase() === 'reader';
+    const glasses = '<circle cx="-5" cy="-18" r="4"/><circle cx="5" cy="-18" r="4"/><path d="M-1-18H1"/>';
+    const book = '<path d="M-16 10L-6 12L-2 23L-12 21Z M-11 12L-7 21" fill="#faf8f3"/>';
+    return `<g transform="translate(${x} 85) scale(${facing} 1)">
+      <ellipse cx="0" cy="45" rx="23" ry="3" fill="${color}" opacity=".15" stroke="none"/>
+      <circle cx="0" cy="-16" r="13" fill="#faf8f3"/>
+      <path d="M0-3V25 ${pose}"/>
+      <path d="M-6-18h.2 M5-18h.2" stroke-width="2.5"/><path d="M-3-12q3 3 6 0" stroke-width="1.4"/>
+      ${isReader ? glasses + book : `<circle cx="0" cy="8" r="3.5" fill="${color}" stroke="none"/>`}
+    </g>`;
+  }
+
+  function renderPanel(panel, colors){
+    const palette = ['#477181', '#8e5737', '#61754b', '#765e87', '#977636', '#9b5560'];
+    const cast = panel.characters;
+    const drawing = cast.map((character, index) => {
+      if (!colors.has(character.name)) colors.set(character.name, palette[colors.size % palette.length]);
+      const x = cast.length > 1 ? 70 + index * 220 / (cast.length - 1) : 78;
+      return characterArt(character, x, index === 0 ? 1 : -1, colors.get(character.name));
+    }).join('');
+    const prop = Object.hasOwn(props, panel.prop) ? props[panel.prop] : '';
+    const visualDescription = cast.map(character => character.name + ' (' + character.pose + ')');
+    if (prop) visualDescription.push(panel.prop_label ? panel.prop + ' labeled ' + panel.prop_label : panel.prop);
+    const artwork = `<svg class="comic-art" viewBox="0 0 360 145" role="img" aria-label="${escapeAttribute(visualDescription.join(', ') || 'Comic illustration')}" focusable="false">
+      <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path class="comic-ground" d="M24 132Q178 128 336 132"/>
+        ${prop ? `<g class="comic-prop" transform="translate(180 83)">${prop}</g>` : ''}
+        ${drawing}
+      </g>
+      ${panel.prop_label ? `<text x="180" y="20" text-anchor="middle">${escapeHtml(panel.prop_label)}</text>` : ''}
+    </svg>`;
+    const voices = cast.map(character => `<div class="comic-voice" style="--comic-actor:${colors.get(character.name)}">
+      <span class="comic-actor">${escapeHtml(character.name)}</span>
+      ${character.line ? `<p>${escapeHtml(character.line)}</p>` : ''}</div>`).join('');
+    return `<li class="comic-panel">
+      ${panel.caption ? `<p class="comic-caption">${escapeHtml(panel.caption)}</p>` : ''}
+      ${artwork}${voices ? `<div class="comic-voices">${voices}</div>` : ''}
+    </li>`;
+  }
+
+  function render(comic){
+    const colors = new Map();
+    const pages = comic.pages.map((page, index) => {
+      const number = index + 1;
+      return `<section class="comic-page" id="comic-page-${number}" aria-labelledby="comic-heading-${number}">
+        <h4 id="comic-heading-${number}"><span>Page ${number} of ${comic.pages.length}</span>${escapeHtml(page.title)}</h4>
+        <ol class="comic-panels">${page.panels.map(panel => renderPanel(panel, colors)).join('')}</ol>
+      </section>`;
+    });
+    if (!pages.length) return '';
+    const navigation = pages.map((_, index) => `<a href="#comic-page-${index + 1}" aria-label="Go to comic page ${index + 1}">${index + 1}</a>`).join('');
+    return `<div class="comic-report"><header class="comic-heading"><h3>${escapeHtml(comic.title)}</h3>
+      <p>Based on this comparison. Dialogue is reconstructed.</p></header>
+      <nav class="comic-contents" aria-label="Comic pages">${navigation}</nav>${pages.join('')}</div>`;
+  }
+
+  let dispose = () => {};
+
+  function mount(panel, {data, getApiKey, focusKey, onChange}){
+    dispose();
+    const output = panel.querySelector('.comic-output');
+    const status = panel.querySelector('.comic-status');
+    const button = panel.querySelector('.comic-generate');
+    const note = panel.querySelector('.comic-note');
+    let request = null;
+
+    function showComic(comic){
+      const html = render(comic);
+      if (!html) throw new Error('The comic came back without any pages. Try again.');
+      output.innerHTML = html;
+      data.comic_view = comic;
+      status.textContent = '';
+    }
+
+    if (data.comic_view){
+      try { showComic(data.comic_view); }
+      catch (_error){
+        delete data.comic_view;
+        status.textContent = 'The saved comic could not be opened. You can make a new one.';
+      }
+    }
+
+    function updateControls(){
+      button.disabled = Boolean(request);
+      button.textContent = request ? 'Making comic…' : data.comic_view ? 'Regenerate comic' : 'Generate comic';
+      note.hidden = Boolean(request);
+      onChange();
+    }
+
+    button.onclick = async () => {
+      if (request) return;
+      const apiKey = getApiKey();
+      if (!apiKey){
+        status.textContent = 'Enter your OpenAI key to make a comic.';
+        focusKey();
+        return;
+      }
+      const controller = new AbortController();
+      request = controller;
+      status.textContent = 'Writing the story and laying out its panels…';
+      updateControls();
+      const {summary, categories, analysis_articles, summary_supporting_articles, structural_note} = data;
+      try {
+        const response = await fetch('/comic', {method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({api_key:apiKey, results:{summary, categories, analysis_articles, summary_supporting_articles, structural_note}}),
+          signal:controller.signal});
+        const payload = await response.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
+        if (!response.ok) throw new Error(response.status === 404 ? 'Restart the app server to load comic generation.' :
+          payload.error || 'Could not make the comic. Try again.');
+        showComic(payload.comic_view);
+      } catch (error){
+        if (!controller.signal.aborted) status.textContent = error instanceof TypeError ? 'Could not make the comic. Try again.' : error.message;
+      } finally {
+        request = null;
+        if (!controller.signal.aborted) updateControls();
+      }
+    };
+    updateControls();
+    dispose = () => { request?.abort(); button.onclick = null; };
+  }
+
+  return {mount, clear: () => { dispose(); dispose = () => {}; }};
+})();

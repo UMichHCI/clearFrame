@@ -97,11 +97,11 @@ click **Compare articles**.
   are not resumed. New comparisons stop the old conversation. The API key is never
   included in a saved transcript. Saved results support discussion of the supplied
   analysis and references, rather than independent reading of linked articles.
-  The summary's **Comic** tab, immediately after **Middle fidelity**, displays
-  the saved six-page Hormuz stick-figure comic as an example. It includes page
-  navigation, full-size images, and expandable transcripts. Its images load only
-  when the Comic tab is opened; it makes no model calls and does not generate a
-  different comic for each comparison.
+  In the summary's **Comic** tab, choose **Generate comic** to turn the comparison
+  into a multi-page stick-figure story. One OpenAI request writes the storyboard
+  from the overview and findings. The app draws the panels, captions, and speech
+  bubbles. **Save results** includes the comic so it can reopen without another
+  model call.
   The overall summary also has a **Middle fidelity** tab: an interactive map of
   coverage grouped by source country. Each country represented in the articles,
   including the original article's country, gets a marker. It summarizes that
