@@ -20,11 +20,13 @@ debugging tool, not a multi-user server), guarded by a lock.
 """
 
 import base64
+import errno
 import hmac
 import json
 import mimetypes
 import os
 import queue
+import socket
 import sys
 import threading
 import traceback
@@ -36,8 +38,7 @@ from openai import OpenAI
 
 from clearframe.memes import generate_meme_view, prepare_meme_input
 from clearframe.comics import generate_comic_view
-from clearframe.perspectives import generate_perspective_map
-from clearframe.conversation import prepare_context, stream_round
+from clearframe.perspectives import ConversationInputError, generate_perspective_map
 from clearframe.prompts import CATEGORY_PLAIN_LABELS
 from clearframe.report import REPORT_PATH, write_results_html
 from run import run_clearframe_pipeline
@@ -336,19 +337,16 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         if parsed.path == "/run":
             self._handle_run(self._read_json_body())
-        elif parsed.path in {"/memes", "/perspectives", "/conversation", "/comic"}:
+        elif parsed.path in {"/memes", "/perspectives", "/comic"}:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 length = 0
             if length > 1_000_000:
-                message = "This conversation is too large. Start a new conversation to continue." if parsed.path == "/conversation" else "This results file is too large to generate a view."
-                self._send_json({"error": message}, 413)
+                self._send_json({"error": "This results file is too large to generate a view."}, 413)
             else:
                 body = self._read_json_body()
-                if parsed.path == "/conversation":
-                    self._handle_conversation(body)
-                elif parsed.path == "/perspectives":
+                if parsed.path == "/perspectives":
                     self._handle_perspectives(body)
                 elif parsed.path == "/comic":
                     self._handle_comic(body)
@@ -460,56 +458,21 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_perspectives(self, body):
         api_key = body.get("api_key")
         if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to make a perspective map."}, 400)
+            self._send_json({"error": "Enter your OpenAI key to generate map conversations."}, 400)
             return
         try:
             with OpenAI(api_key=api_key.strip(), timeout=90, max_retries=0) as client:
-                perspective_map = generate_perspective_map(body.get("results") or {}, client)
+                perspective_map = generate_perspective_map(body.get("results"), client, body.get("question_ids"))
+        except ConversationInputError as error:
+            self._send_json({"error": str(error)}, 400)
+            return
+        except (AttributeError, KeyError, TypeError):
+            self._send_json({"error": "These results do not contain readable article information for map conversations."}, 400)
+            return
         except Exception:
-            self._send_json({"error": "Could not make the perspective map. Check your connection and OpenAI key, then try again. Your full results are still available."}, 502)
+            self._send_json({"error": "Could not generate map conversations. Check your connection and OpenAI key, then try again."}, 502)
             return
         self._send_json({"perspective_map": perspective_map})
-
-    def _handle_conversation(self, body):
-        api_key = body.get("api_key")
-        if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to join the conversation."}, 400)
-            return
-        question, rounds = body.get("question"), body.get("rounds", [])
-        if not isinstance(question, str) or not question.strip() or len(question) > 10000:
-            self._send_json({"error": "Enter a question of up to 10,000 characters."}, 400)
-            return
-        if not isinstance(rounds, list):
-            self._send_json({"error": "This conversation could not be read. Start a new conversation."}, 400)
-            return
-        try:
-            context, countries, references = prepare_context(body.get("results") or {})
-        except (ValueError, TypeError, AttributeError, KeyError):
-            self._send_json({"error": "These results do not contain readable country context for a conversation."}, 400)
-            return
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Accel-Buffering", "no")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.close_connection = True
-        events = None
-        try:
-            with OpenAI(api_key=api_key.strip(), timeout=45, max_retries=0) as client:
-                events = stream_round(context, countries, references, question.strip(), rounds, client)
-                for event in events:
-                    self._sse(event)
-        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
-        except Exception:
-            try:
-                self._sse({"type": "error", "text": "The conversation was interrupted. Completed replies are still available."})
-            except OSError:
-                pass
-        finally:
-            if events is not None:
-                events.close()
 
     def _sse(self, event: dict):
         payload = f"data: {json.dumps(event)}\n\n".encode("utf-8")
@@ -558,24 +521,33 @@ class Handler(BaseHTTPRequestHandler):
             _run_lock.release()
 
 
+class ClearFrameHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            # Windows SO_REUSEADDR can let a second server take the same port.
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def main():
-    ThreadingHTTPServer.allow_reuse_address = True  # avoid stale-socket errors on restart
     try:
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server = ClearFrameHTTPServer((HOST, PORT), Handler)
     except OSError as e:
-        if e.errno == 48:  # EADDRINUSE
-            print(f"Port {PORT} is already in use â€” ClearFrame is probably already running.")
-            print(f"  â€¢ Just open http://{HOST}:{PORT} in your browser, or")
-            print(f"  â€¢ Free the port with:  lsof -ti :{PORT} | xargs kill -9")
-            return
+        if e.errno == errno.EADDRINUSE or (os.name == "nt" and getattr(e, "winerror", None) == errno.WSAEACCES):
+            raise SystemExit(
+                f"ClearFrame could not bind to port {PORT}. Stop the server using this port "
+                "or set PORT to an unused port before starting ClearFrame."
+            ) from None
         raise
     print(f"ClearFrame UI running at http://{HOST}:{PORT}")
     print("Press Ctrl+C to stop.")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down.")
-        server.shutdown()
+    with server:
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            print("\nShutting down.")
 
 
 if __name__ == "__main__":

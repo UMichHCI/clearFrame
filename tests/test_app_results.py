@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import socket
 import tempfile
 import threading
 import unittest
@@ -112,6 +114,21 @@ class SavedResultsTests(unittest.TestCase):
                 urlopen(self.root + "/api/results")
             self.assertEqual(raised.exception.code, 401)
             raised.exception.close()
+
+
+class ServerBindingTests(unittest.TestCase):
+    def test_second_clearframe_server_cannot_share_the_port(self):
+        with app.ClearFrameHTTPServer(("127.0.0.1", 0), app.Handler) as server:
+            with self.assertRaises(OSError):
+                app.ClearFrameHTTPServer(server.server_address, app.Handler)
+
+    @unittest.skipUnless(os.name == "nt", "Windows port reuse")
+    def test_windows_server_blocks_older_instances_using_address_reuse(self):
+        with app.ClearFrameHTTPServer(("127.0.0.1", 0), app.Handler) as server:
+            with socket.socket() as old_listener:
+                old_listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                with self.assertRaises(OSError):
+                    old_listener.bind(server.server_address)
 
 
 if __name__ == "__main__":

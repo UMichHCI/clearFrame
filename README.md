@@ -84,58 +84,25 @@ click **Compare articles**.
   **Low fidelity** tabs. High fidelity shows the full explanation and references;
   low fidelity shows that section's meme and one short sentence. You can mix the
   two views across sections. Switching tabs makes no model calls.
-  The summary's **Conversation** tab, before Middle fidelity, hosts a Socratic
-  discussion between all source countries in the results. Every submitted question
-  starts a newly shuffled round. Each country gets one sequential model request,
-  sees earlier completed replies, and speaks from the worldview supported by the
-  analysis. Replies stream into the thread with source links. Five countries means
-  five calls per question; opening the tab makes none. Failed turns are marked and
-  the round continues without retries or an extra moderator call.
-  `SOCRATIC_MODEL` defaults to `gpt-6.1-sol`; `SOCRATIC_REASONING` defaults to `low`.
-  Conversations persist across tabs and are included in Save results. Imported
-  transcripts reopen without calls; unfinished rounds are marked interrupted and
-  are not resumed. New comparisons stop the old conversation. The API key is never
-  included in a saved transcript. Saved results support discussion of the supplied
-  analysis and references, rather than independent reading of linked articles.
   In the summary's **Comic** tab, choose **Generate comic** to turn the comparison
   into a multi-page stick-figure story. One OpenAI request writes the storyboard
   from the overview and findings. The app draws the panels, captions, and speech
   bubbles. **Save results** includes the comic so it can reopen without another
   model call.
-  The overall summary also has a **Middle fidelity** tab: an interactive map of
-  coverage grouped by source country. Each country represented in the articles,
-  including the original article's country, gets a marker. It summarizes that
-  country's answer to one focused shared question, based on its sampled coverage,
-  and notes differences between its outlets when relevant. The country names and
-  marker count come from the article metadata. Comparisons appear on lines connecting
-  countries in the world map: solid green lines indicate similar answers and dashed
-  brown lines indicate different answers. Hover or keyboard-focus a line to see
-  the country pair, comparison title, and explanation; click or tap to keep it open
-  with sources. **Browse country comparisons** offers the same comparisons without
-  needing to target a line. The world map is the only section in this view.
-  Each country uses a complete, plain-language answer in first person (we/our)
-  from the country's underlying worldview represented in the analysis as its bold
-  headline. It voices the position itself rather than speaking as a reporter.
-  Supporting explanations retain neutral source attribution and distinguish
-  explicit positions from interpretation. The explanation and sources stay hidden
-  until selected. Select a country to open its answer and highlight its map
-  connections; select it again or use Close answer to dismiss it.
-  **Answers around the world** places the answers on
-  a locally bundled world map. Hover or keyboard-focus a marker to preview its
-  answer; click or tap to keep its explanation and sources open. Nearby markers
-  spread apart with lines back to their geographic locations. Drag to pan and
-  use the zoom, World, or Fit countries controls. Country buttons provide an
-  alternative to selecting markers, including when a location is unavailable.
-  The map uses [Natural Earth](https://www.naturalearthdata.com/) geography and
-  makes no additional model calls or external map-service requests.
-  New comparisons request this map in its own single model call, independently
-  of the meme request. Uploaded results without a map offer **Generate map**;
-  opening a file or switching views does not generate one automatically.
-  **Save results** includes the map so it can be reopened without another call.
-  **Regenerate map** requests a replacement using your OpenAI account.
-  `PERSPECTIVE_MODEL` optionally overrides the map model; it defaults to the
-  configured full analysis model. No extra review, validation, or retry stage is
-  used for map generation.
+  The **Map** tab shows a large world map. Pick a question to start a short
+  conversation based on the articles. Use **Previous** and **Next** to step
+  through it. The speech bubble moves to the country speaking, and the matching
+  turn is marked in the transcript below the map. You can also choose a country
+  marker, a line between countries, or a turn in the transcript to jump to it.
+  Green lines show agreement. Dashed brown lines show disagreement. The map uses
+  locally bundled [Natural Earth](https://www.naturalearthdata.com/) geography.
+  The original article opens and closes each conversation. Each country speaks in
+  first person and answers an earlier point. The transcript links to sources.
+  After a comparison finishes, the app asks `gpt-6.1-sol` to write each conversation
+  in simple words. The questions run in parallel with one request each. You can
+  retry questions that fail. Switching questions uses the saved transcripts.
+  **Save results** includes the conversations for offline reopening. Older results
+  can show their map and offer **Generate conversations**.
   New web
   comparisons generate captions in the background after the
   full results appear. The model receives analysis text and descriptions of the
@@ -226,9 +193,9 @@ library** â€” the dependencies in `requirements.txt` are for the pipeline i
 
 ## Troubleshooting
 
-- **`Address already in use` when starting `app.py`** â€” a copy is already
-  running. Either just open <http://localhost:8000>, or free the port:
-  `lsof -ti :8000 | xargs kill -9` (macOS/Linux).
+- **`ClearFrame could not bind to port 8000` when starting `app.py`** — stop the
+  existing ClearFrame instance with Ctrl+C in its terminal, then start the app
+  again. Set `PORT` to an unused port if another service needs that port.
 - **GDELT `429` / timeouts** â€” GDELT rate-limits by IP. The pipeline retries a
   few times automatically; if it persists, wait a minute and try again.
 - **`trafilatura could not extract text`** â€” some sites block scrapers or use

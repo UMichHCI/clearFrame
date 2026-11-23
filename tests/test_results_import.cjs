@@ -287,6 +287,41 @@ test('a late generation cannot overwrite a newly uploaded comparison', async () 
   assert.equal(evaluate('renderedMemes.size'), 0);
 });
 
+test('an old map server prompts a restart and preserves the comparison', async () => {
+  const { context, node, evaluate } = createPage({ fetch: async () => ({
+    ok: true,
+    json: async () => ({ perspective_map: { version: 2, perspectives: [] } }),
+  }) });
+  await context.importResultsFile(file(snapshot));
+  await context.generatePerspectiveMap({ apiKey: 'key' });
+  assert.equal(evaluate('perspectiveState'), 'error');
+  assert.match(node('#perspectiveStatus').textContent, /older version.*Restart app\.py/);
+  assert.match(node('#results').innerHTML, /A comparison summary/);
+  assert.equal(evaluate('latestResults.perspective_map'), undefined);
+});
+
+test('the Map tab mounts a map before generation and hides the report sections', async () => {
+  const { context, node } = createPage();
+  const mounts = [];
+  context.ClearFramePerspectives = {
+    clear() {},
+    render(container, map, options) {
+      mounts.push({ map, articles: options.articles });
+      container.firstChild = {};
+    },
+  };
+  await context.importResultsFile(file(snapshot));
+  assert.equal(mounts.length, 0);
+  context.showSectionMode('overview', 'middle');
+  assert.equal(mounts[0].map, null);
+  assert.equal(mounts[0].articles[0].role, 'source');
+  assert.equal(node('#report-sections').hidden, true);
+  context.showSectionMode('overview', 'high');
+  assert.equal(node('#report-sections').hidden, false);
+  context.showSectionMode('overview', 'middle');
+  assert.equal(mounts.length, 1);
+});
+
 test('section choices survive asynchronous meme loading and navigation between main views', async () => {
   let finish;
   const { context, node, evaluate } = createPage({ fetch: () => new Promise(resolve => { finish = resolve; }) });
