@@ -24,7 +24,7 @@ globalThis.ClearFrameWorldMap = (() => {
     return atlasPromise;
   }
 
-  function mount(container, { perspectives, connections = [], question, appendSources, conversation = false, onCountrySelect, onConnectionSelect }){
+  function mount(container, { perspectives, connections = [], question, appendSources, conversation = false, coverage = false, onCountrySelect, onConnectionSelect }){
     let active = true, selected = null, hovered = null, atlas = null, frame = 0, drag = null;
     let selectedConnection = null, hoveredConnection = null, hoverPoint = null;
     let speech = null, speakingIndex = -1;
@@ -34,10 +34,13 @@ globalThis.ClearFrameWorldMap = (() => {
     const events = new AbortController();
     let connectionEvents;
     const listen = (target, type, handler) => target.addEventListener(type, handler, { signal: events.signal });
+    const mapOnly = conversation || coverage;
+    let coverageSelection = new Set();
+    const id = container.id || 'perspective-world';
     container.className = 'perspective-world';
-    if (conversation) container.setAttribute('aria-label', 'World map');
-    else container.setAttribute('aria-labelledby', 'perspective-world-heading');
-    const heading = node('h3', '', 'Answers around the world'); heading.id = 'perspective-world-heading';
+    if (mapOnly) container.setAttribute('aria-label', coverage ? 'Map of supporting articles' : 'World map');
+    else container.setAttribute('aria-labelledby', id + '-heading');
+    const heading = node('h3', '', 'Answers around the world'); heading.id = id + '-heading';
     const instructions = node('p', 'world-instructions', 'Hover or focus on a country for its answer, or a connecting line to compare two countries. Click or tap to keep the explanation and sources open. Short gray lines locate offset markers. Drag to pan, or use the zoom buttons.');
     const controls = node('div', 'world-controls'); controls.setAttribute('aria-label', 'World map controls');
     function control(label, text, handler){
@@ -47,25 +50,25 @@ globalThis.ClearFrameWorldMap = (() => {
     const zoomIn = control('Zoom in on world map', '+', () => changeZoom(zoom * 1.6));
     const zoomOut = control('Zoom out on world map', '−', () => changeZoom(zoom / 1.6));
     control('Show the whole world', 'World', () => changeZoom(1));
-    control('Fit all countries with answers', 'Fit countries', fitCountries);
-    const viewport = node('div', 'world-viewport' + (conversation ? ' world-viewport--conversation' : ''));
-    const svg = svgNode('svg', { viewBox: '0 0 1000 430', preserveAspectRatio: 'xMidYMid meet', role: 'group', 'aria-label': 'Country comparisons on the world map' });
+    control(coverage ? 'Fit all countries with supporting articles' : 'Fit all countries with answers', 'Fit countries', fitCountries);
+    const viewport = node('div', 'world-viewport' + (conversation ? ' world-viewport--conversation' : coverage ? ' world-viewport--coverage' : ''));
+    const svg = svgNode('svg', { viewBox: '0 0 1000 430', preserveAspectRatio: 'xMidYMid meet', role: 'group', 'aria-label': coverage ? 'Countries with supporting articles' : 'Country comparisons on the world map' });
     const land = svgNode('g', { class: 'world-land' }), leaders = svgNode('g', { class: 'world-leaders' });
     land.setAttribute('aria-hidden', 'true'); leaders.setAttribute('aria-hidden', 'true');
     const routes = svgNode('g', { class: 'world-connections' });
     svg.append(land, routes, leaders); viewport.append(svg);
-    const tooltip = node('div', 'world-tooltip'); tooltip.id = 'perspective-world-tooltip'; tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
+    const tooltip = node('div', 'world-tooltip'); tooltip.id = id + '-tooltip'; tooltip.hidden = true; tooltip.setAttribute('role', 'tooltip');
     const lineLegend = node('div', 'world-line-legend'); lineLegend.setAttribute('aria-label', 'Comparison line meanings');
     lineLegend.append(node('span', 'world-line-shared', conversation ? 'Agreement' : 'Similar answers'),
       node('span', 'world-line-contrast', conversation ? 'Disagreement' : 'Different answers'));
     const status = node('p', 'world-status', 'Loading world map…'); status.setAttribute('role', 'status');
     const countryList = node('div', 'world-country-list'); countryList.setAttribute('role', 'group'); countryList.setAttribute('aria-label', 'Countries with answers');
-    const detail = node('section', 'world-detail'); detail.id = 'perspective-world-detail'; detail.hidden = true; detail.setAttribute('aria-live', 'polite');
+    const detail = node('section', 'world-detail'); detail.id = id + '-detail'; detail.hidden = true; detail.setAttribute('aria-live', 'polite');
     const credit = node('p', 'world-credit');
     const creditLink = node('a', '', 'Natural Earth'); creditLink.href = 'https://www.naturalearthdata.com/'; creditLink.target = '_blank'; creditLink.rel = 'noopener noreferrer';
     credit.append(document.createTextNode('Map: '), creditLink);
     const comparisonList = node('details', 'world-comparison-list');
-    if (conversation){
+    if (mapOnly){
       const mapTools = node('div', 'world-map-tools');
       mapTools.append(controls, lineLegend);
       container.append(mapTools, viewport, tooltip, status, credit);
@@ -76,7 +79,7 @@ globalThis.ClearFrameWorldMap = (() => {
     }
 
     function country(index){ return perspectives[index].country || perspectives[index].label; }
-    function hue(index){ return String((index * 137.508 + 24) % 360); }
+    function hue(index){ return String(perspectives[index].hue ?? (index * 137.508 + 24) % 360); }
     function choose(index){
       if (onCountrySelect) onCountrySelect(perspectives[index].id);
       else select(selected === index ? null : index);
@@ -90,7 +93,7 @@ globalThis.ClearFrameWorldMap = (() => {
       return 'Comparison';
     }
     function pair(edge){ return country(edge.from) + ' / ' + country(edge.to); }
-    if (!conversation) perspectives.forEach((perspective, index) => {
+    if (!mapOnly) perspectives.forEach((perspective, index) => {
       const button = node('button', 'world-country-choice', country(index)); button.type = 'button';
       button.style.setProperty('--perspective-hue', hue(index)); button.setAttribute('aria-pressed', 'false'); button.setAttribute('aria-controls', detail.id);
       listen(button, 'click', event => { revealLocation(index); choose(index); dismissTouchPreview(event); });
@@ -189,8 +192,8 @@ globalThis.ClearFrameWorldMap = (() => {
       } else {
         if (conversation && hovered === speakingIndex) { tooltip.hidden = true; return; }
         const perspective = perspectives[hovered];
-        tooltip.replaceChildren(node('strong', '', conversation ? country(hovered) : (perspective.coverage_label || perspective.framing || perspective.label)));
-        if (!conversation) tooltip.prepend(node('span', 'world-tooltip-country', country(hovered)));
+        tooltip.replaceChildren(node('strong', '', mapOnly ? country(hovered) : (perspective.coverage_label || perspective.framing || perspective.label)));
+        if (!mapOnly) tooltip.prepend(node('span', 'world-tooltip-country', country(hovered)));
         point = screenPoints.get(hovered);
       }
       tooltip.hidden = false;
@@ -215,10 +218,13 @@ globalThis.ClearFrameWorldMap = (() => {
         }
       });
       markers.forEach(({button, index}) => {
+        if (coverage) button.setAttribute('aria-pressed', String(coverageSelection.has(index)));
         button.classList.toggle('is-related', Boolean(edge && (edge.from === index || edge.to === index)));
         button.classList.toggle('is-speaking', index === speakingIndex);
       });
-      paths.forEach((path, id) => path.classList.toggle('is-selected', edge ? locations[edge.from]?.id === id || locations[edge.to]?.id === id : selected !== null && locations[selected]?.id === id));
+      const coveragePaths = new Set([...coverageSelection].map(index => locations[index]?.id));
+      paths.forEach((path, id) => path.classList.toggle('is-selected', coverage ? coveragePaths.has(id) :
+        edge ? locations[edge.from]?.id === id || locations[edge.to]?.id === id : selected !== null && locations[selected]?.id === id));
     }
     function chooseConnection(index){
       if (conversation){
@@ -247,7 +253,7 @@ globalThis.ClearFrameWorldMap = (() => {
       selected = index; selectedConnection = null;
       choices.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
       markers.forEach(({button, index: i}) => button.setAttribute('aria-pressed', String(i === index)));
-      detail.replaceChildren(); detail.hidden = index === null || conversation;
+      detail.replaceChildren(); detail.hidden = index === null || mapOnly;
       if (!detail.hidden){
         const perspective = perspectives[index];
         const close = node('button', 'world-detail-close', 'Close answer'); close.type = 'button';
@@ -257,6 +263,18 @@ globalThis.ClearFrameWorldMap = (() => {
         appendSources(detail, perspective.article_ids);
       }
       updateHighlights();
+    }
+
+    function selectCountries(ids){
+      coverageSelection = new Set(perspectives.flatMap((perspective, index) => ids.has(perspective.id) ? [index] : []));
+      const indices = [...coverageSelection];
+      if (indices.length === 1) revealLocation(indices[0]);
+      if (indices.length > 1 && indices.some(index => {
+        const point = locations[index]?.anchor;
+        return point && (point[0] < view.x || point[0] > view.x + view.width || point[1] < view.y || point[1] > view.y + view.height);
+      })) fitCountries();
+      updateHighlights();
+      schedule();
     }
 
     function showTurn(id, label, text){
@@ -369,7 +387,7 @@ globalThis.ClearFrameWorldMap = (() => {
     listen(container, 'keydown', event => {
       if (event.key !== 'Escape') return;
       hovered = null; hoveredConnection = null; tooltip.hidden = true;
-      if (!conversation || !speech) select(null);
+      if (!coverage && (!conversation || !speech)) select(null);
       else updateHighlights();
     });
     const observer = globalThis.ResizeObserver ? new ResizeObserver(schedule) : null;
@@ -404,9 +422,9 @@ globalThis.ClearFrameWorldMap = (() => {
         const path = paths.get(location.id);
         if (path) { path.classList.add('has-answer'); path.style.setProperty('--perspective-hue', hue(index)); }
         const button = node('button', 'world-marker'); button.type = 'button'; button.style.setProperty('--perspective-hue', hue(index));
-        button.setAttribute('aria-label', conversation ? country(index) : country(index) + ': ' + (perspective.coverage_label || perspective.framing || 'Read answer'));
+        button.setAttribute('aria-label', mapOnly ? country(index) : country(index) + ': ' + (perspective.coverage_label || perspective.framing || 'Read answer'));
         button.setAttribute('aria-describedby', tooltip.id); button.setAttribute('aria-pressed', String(selected === index));
-        if (!conversation) button.setAttribute('aria-controls', detail.id);
+        if (!mapOnly) button.setAttribute('aria-controls', detail.id);
         listen(button, 'pointerenter', event => { if (event.pointerType !== 'touch') preview(index); });
         listen(button, 'pointerleave', () => { if (document.activeElement !== button) hidePreview(index); });
         listen(button, 'focus', () => preview(index)); listen(button, 'blur', () => hidePreview(index));
@@ -414,18 +432,18 @@ globalThis.ClearFrameWorldMap = (() => {
         viewport.append(button); markers.push({button, index});
       });
       const missing = perspectives.map((_, index) => !locations[index] ? country(index) : '').filter(Boolean);
-      status.textContent = !perspectives.length ? 'There are no country answers to place on the map.' : missing.length ?
-        'Location unavailable for ' + missing.join(', ') + '. Select a country below to read its answer.' : '';
+      status.textContent = missing.length ? 'Map location unavailable for ' + missing.join(', ') + '.' :
+        perspectives.length ? '' : 'There are no sources with a known country to place on the map.';
       status.hidden = conversation || (Boolean(perspectives.length) && !missing.length);
       updateHighlights(); schedule();
     }).catch(() => {
       if (active) {
         status.hidden = false;
-        status.textContent = conversation ? 'The map could not load.' : 'The map could not be loaded. You can still select a country below to read its answer.';
+        status.textContent = conversation || coverage ? 'The map could not load.' : 'The map could not be loaded. You can still select a country below to read its answer.';
       }
     });
     return {
-      setConnections, showTurn,
+      setConnections, showTurn, selectCountries,
       destroy(){ active = false; events.abort(); connectionEvents?.abort(); observer?.disconnect(); cancelAnimationFrame(frame); },
     };
   }

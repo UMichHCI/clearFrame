@@ -10,69 +10,62 @@
 <body>
 <a class="skip-link" href="#main">Skip to comparison</a>
 <header class="app-header">
-  <a href="/" class="brand" aria-label="ClearFrame home">ClearFrame<span aria-hidden="true">.</span></a>
-  <p class="brand-note">A wider view of the same story.</p>
-  <span class="edition">See how others tell the story.</span>
+  <div class="header-inner">
+    <a href="/" class="brand" aria-label="ClearFrame home"><span class="brand-mark" aria-hidden="true"></span>ClearFrame</a>
+    <button type="button" id="toggleSetup" class="quiet-button" aria-controls="setup" aria-expanded="true" hidden>Comparison setup</button>
+  </div>
 </header>
-<div class="workspace">
-  <aside class="sidebar" aria-label="Start a comparison">
-    <div class="sidebar-inner">
-      <p class="eyebrow">Start with one article</p>
-      <h2>See the story<br> from more sides.</h2>
-      <p class="sidebar-intro">Compare how different countries cover the same event, and see what changes when you read them together.</p>
-      <form id="form">
-        <label for="url">Article link</label>
-        <input id="url" type="url" placeholder="https://…" autocomplete="url" required>
-        <label for="apiKey">Your OpenAI key</label>
-        <input id="apiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false" required aria-describedby="keyHint">
-        <label class="remember"><input id="remember" type="checkbox"> Remember on this device</label>
-        <p class="field-note" id="keyHint">Each comparison is charged to your OpenAI account. Your key is saved only if you tick the box above. <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key ↗</a></p>
-        <button id="go" type="submit">Compare articles <span aria-hidden="true">→</span></button>
-      </form>
-      <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText">Ready for a new comparison.</span></div>
-      <div class="reading-guide">
-        <p class="eyebrow">What you’ll see</p>
-        <ol>
-          <li><span>01</span><div><strong>The bigger picture</strong><p>What you learn by reading the articles together.</p></div></li>
-          <li><span>02</span><div><strong>What’s different</strong><p>Who gets blamed, heard, or left out.</p></div></li>
-          <li><span>03</span><div><strong>The sources</strong><p>Read the articles and check for yourself.</p></div></li>
-        </ol>
-      </div>
-      <p class="sidebar-footnote">These results help you compare articles. They don’t tell us what a journalist intended.</p>
+<main id="main" class="workspace">
+  <section id="setup" class="setup" aria-labelledby="setupTitle">
+    <div class="setup-intro">
+      <h1 id="setupTitle">Compare news coverage.</h1>
+      <p>See how outlets in different countries explain the same event. Follow each finding back to the articles behind it.</p>
     </div>
-  </aside>
-  <main id="main" class="main-content">
+    <form id="form" class="comparison-form">
+      <label for="url">Article link</label>
+      <input id="url" type="url" placeholder="https://example.com/article" autocomplete="url" required>
+      <div class="key-label"><label for="apiKey">OpenAI API key</label><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key &#8599;</a></div>
+      <input id="apiKey" type="password" placeholder="sk-&hellip;" autocomplete="off" spellcheck="false" required aria-describedby="keyHint">
+      <label class="remember"><input id="remember" type="checkbox"> Remember key on this device</label>
+      <button id="go" type="submit">Compare articles <span aria-hidden="true">&rarr;</span></button>
+      <p class="field-note" id="keyHint">Each comparison is billed to your OpenAI account.</p>
+    </form>
+    <div id="resultsImport" class="results-import">
+      <input id="resultsFile" class="file-input" type="file" accept=".json,application/json" aria-describedby="resultsFileHint importStatus">
+      <label for="resultsFile">Open saved results</label>
+      <p id="resultsFileHint">Open a ClearFrame JSON file on this device. No key needed.</p>
+      <p id="importStatus" class="import-status" role="status" aria-live="polite" hidden></p>
+    </div>
+  </section>
+  <div id="reader" hidden>
     <nav class="view-nav" aria-label="Workspace views">
       <div class="tabs" role="tablist" aria-label="Comparison views">
         <button id="tabResults" class="active" role="tab" aria-selected="true" aria-controls="results">Results<span class="count" id="resCount"></span></button>
         <button id="tabConsole" role="tab" aria-selected="false" aria-controls="consoleView" tabindex="-1">Progress</button>
         <button id="tabAnalysis" role="tab" aria-selected="false" aria-controls="analysis" tabindex="-1">Details<span class="count" id="analysisCount"></span></button>
       </div>
-      <div class="toolbar" id="resultsTools">
-        <button id="copyResults" disabled title="Copies all full explanations and linked sources for Google Docs">Copy full text</button>
-        <button id="saveResults" disabled>Save results</button>
+      <div class="toolbar" id="resultsTools" hidden>
         <button id="regenerateMemes" hidden title="Makes a new set using your OpenAI account">Regenerate memes</button>
-        <button id="regeneratePerspectives" hidden title="Uses your OpenAI account to regenerate every conversation">Regenerate conversations</button>
-        <button id="printResults" disabled>Print / PDF</button>
+        <button id="regeneratePerspectives" hidden title="Uses your OpenAI account to regenerate the conversation">Regenerate conversation</button>
+        <details class="export-options">
+          <summary>Export</summary>
+          <div class="export-list">
+            <button id="copyResults" disabled title="Copies full explanations and linked sources">Copy full text</button>
+            <button id="saveResults" disabled>Save results</button>
+            <button id="printResults" disabled>Print / PDF</button>
+          </div>
+        </details>
       </div>
     </nav>
-    <section id="resultsImport" class="results-import" aria-label="Open saved results">
-      <label for="resultsFile">Open saved results</label>
-      <input id="resultsFile" type="file" accept=".json,application/json" aria-describedby="resultsFileHint importStatus">
-      <p id="resultsFileHint">Choose results.json or a saved ClearFrame run. No key needed. The file stays on your device.</p>
-      <p id="importStatus" role="status" aria-live="polite" hidden></p>
-    </section>
-    <div id="results" role="tabpanel" aria-labelledby="tabResults" tabindex="0">
-      <div class="welcome"><p class="eyebrow">Compare news articles</p><h1>There’s more<br>to the story.</h1><p>Paste a news article to see how other news outlets report the same event. Read the differences and check the sources for yourself.</p><div class="welcome-rule"></div><p class="welcome-note">Paste an article link to start, or open a saved results file above.</p></div>
-    </div>
+    <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText"></span></div>
+    <div id="results" role="tabpanel" aria-labelledby="tabResults" tabindex="0"></div>
     <section id="consoleView" role="tabpanel" aria-labelledby="tabConsole" tabindex="0" style="display:none">
-      <div class="view-heading"><p class="eyebrow">Behind the comparison</p><h1>What’s happening</h1><p>See which articles we find and how the comparison is going.</p></div>
+      <div class="view-heading"><h1>Comparison progress</h1></div>
       <div class="console-panel"><div class="toolbar" id="consoleTools"><button id="copyLog">Copy log</button><button id="clearLog">Clear</button></div><pre id="console" aria-label="Pipeline activity log"></pre></div>
     </section>
-    <section id="analysis" role="tabpanel" aria-labelledby="tabAnalysis" tabindex="0" style="display:none"><div class="view-heading"><p class="eyebrow">Behind the comparison</p><h1>A closer look</h1><p>See the notes behind your results.</p></div><p class="empty">Notes appear here after you compare articles with this page open.</p></section>
-  </main>
-</div>
-<footer class="app-footer"><span>ClearFrame</span><p>Read beyond the frame.</p></footer>
+    <section id="analysis" role="tabpanel" aria-labelledby="tabAnalysis" tabindex="0" style="display:none"><div class="view-heading"><h1>Analysis details</h1></div><p class="empty">Notes appear here after you run a comparison on this page.</p></section>
+  </div>
+</main>
 <script src="/static/memes.js"></script>
 <script src="/static/comic.js"></script>
 <script src="/static/world-map.js"></script>

@@ -14,6 +14,27 @@ from app import _summarize_result
 
 
 class ResultArticleTests(unittest.TestCase):
+    def test_finding_includes_the_matching_analysis_for_each_supporting_article(self):
+        key = "agency_attribution"
+        refs = [{"url": f"https://{outlet}.example/story", "source_country": "Oman"}
+                for outlet in ("first", "second", "uncited", "older")]
+        result = {
+            "synthesis": {"categories": {key: {"supporting_articles": [*refs[:2], refs[3]]}}},
+            "pair_analyses": [
+                {"article_reference": ref, "category_answers": {
+                    key: {"comparison_article": {"analysis": f"Coverage {index}"}},
+                }}
+                for index, ref in enumerate(refs[:3])
+            ],
+        }
+        articles = _summarize_result(result)["categories"][0]["supporting_articles"]
+        self.assertEqual(articles, [
+            {**refs[0], "coverage": "Coverage 0"},
+            {**refs[1], "coverage": "Coverage 1"},
+            refs[3],
+        ])
+        self.assertNotIn("coverage", refs[0])
+
     def test_summary_lists_source_and_each_unique_analyzed_article(self):
         result = {
             "source_url": "https://source.example/story",

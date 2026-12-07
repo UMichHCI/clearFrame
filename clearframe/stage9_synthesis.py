@@ -35,7 +35,7 @@ def synthesize_category_paragraphs(pair_analyses: list[dict], base_text: str,
         with ThreadPoolExecutor(max_workers=worker_count) as executor:
             futures = {
                 executor.submit(
-                    _synthesize_one_category, category, rows, base_text, client
+                    _synthesize_one_category, category, rows, base_text, client, source_reference
                 ): category
                 for category, rows in eligible.items()
             }
@@ -53,6 +53,7 @@ def synthesize_category_paragraphs(pair_analyses: list[dict], base_text: str,
             "paragraph": decision["paragraph"],
             "examples": decision["examples"],
             "supporting_articles": decision["supporting_articles"],
+            **({"sentences": decision["sentences"]} if "sentences" in decision else {}),
         }
         for category, decision in decisions.items()
         if decision["include"]
@@ -62,6 +63,7 @@ def synthesize_category_paragraphs(pair_analyses: list[dict], base_text: str,
     return {
         "summary": overall.get("summary", ""),
         "summary_supporting_articles": overall.get("supporting_articles", []),
+        **({"summary_sentences": overall["sentences"]} if "sentences" in overall else {}),
         "categories": cleaned_categories,
         "category_decisions": decisions,
         "structural_note": STRUCTURAL_NOTE,
@@ -86,11 +88,15 @@ def _meaningful_extractions(pair_analyses: list[dict], category: str) -> list[di
 
 
 def _synthesize_one_category(category: str, pair_extractions: list[dict],
-                             base_text: str, client: OpenAI) -> dict:
+                             base_text: str, client: OpenAI, source_reference: dict | None = None) -> dict:
+    references = _unique_references([
+        source_reference, *(pair.get("article_reference") for pair in pair_extractions),
+    ])
     payload = json.dumps({
         "category": category,
         "base_article_excerpt": base_text[:3000],
         "meaningful_pair_extractions": pair_extractions,
+        "article_references": references,
     }, ensure_ascii=False, default=str)
     raw = api_chat(
         client,
@@ -101,11 +107,20 @@ def _synthesize_one_category(category: str, pair_extractions: list[dict],
             + CATEGORY_SYNTHESIS_GUIDES[category]
         ),
         user=payload,
-        max_tokens=1400,
+        max_tokens=2300,
         model=MODEL_FULL,
         response_format={"type": "json_object"},
     )
-    return _clean_category_decision(json.loads(extract_json(raw)))
+    return _clean_category_decision(json.loads(extract_json(raw)), references)
+
+
+def _unique_references(articles: list) -> list[dict]:
+    references = {}
+    for article in articles:
+        url = article.get("url") if isinstance(article, dict) else None
+        if isinstance(url, str) and url.strip():
+            references.setdefault(url.strip(), article)
+    return list(references.values())
 
 
 def synthesize_overall_summary(
@@ -115,22 +130,9 @@ def synthesize_overall_summary(
     if not categories:
         return {"summary": "", "supporting_articles": []}
 
-    references = []
-    seen_urls = set()
-    candidates = [source_reference] if source_reference else []
-    candidates += [
-        article
-        for category in categories.values()
-        for article in category.get("supporting_articles", [])
-    ]
-    for article in candidates:
-        if not isinstance(article, dict):
-            continue
-        url = str(article.get("url", "")).strip()
-        if not url or url in seen_urls:
-            continue
-        seen_urls.add(url)
-        references.append(article)
+    references = _unique_references([source_reference, *(
+        article for category in categories.values() for article in category.get("supporting_articles", [])
+    )])
 
     payload = json.dumps({
         "categories": categories,
@@ -141,7 +143,7 @@ def synthesize_overall_summary(
             client,
             system=OVERALL_SUMMARY_SYSTEM,
             user=payload,
-            max_tokens=1400,
+        max_tokens=2500,
             model=MODEL_FULL,
             response_format={"type": "json_object"},
         )
@@ -167,21 +169,96 @@ def _excluded_decision(reason: str) -> dict:
     }
 
 
-def _clean_category_decision(value: dict) -> dict:
+def _articles_for_ids(ids, references: list[dict]) -> list[dict]:
+    if not isinstance(ids, list):
+        return []
+    return [references[index - 1] for index in ids if type(index) is int and 1 <= index <= len(references)]
+
+
+def _clean_annotated_sentences(raw, references: list[dict], *, summary: bool = False) -> tuple[str, list, list]:
+    if not isinstance(raw, list):
+        return "", [], []
+
+    def clean(text: str) -> str:
+        text = _replace_outlets_with_countries(_reader_text(text), references)
+        if summary:
+            text = re.sub(r"[ \t]*\[\d+\]", "", text)
+        return " ".join(text.split())
+
+    sentences = []
+    cited_articles = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            continue
+        text = clean(item["text"])
+        if not text:
+            continue
+        spans = []
+        mentions = item.get("mentions")
+        for mention in mentions if isinstance(mentions, list) else []:
+            if not isinstance(mention, dict) or not isinstance(mention.get("phrase"), str):
+                continue
+            exact_phrase = mention["phrase"].strip()
+            if not exact_phrase or exact_phrase not in item["text"]:
+                continue
+            phrase = clean(exact_phrase)
+            if not phrase:
+                continue
+            # Exact, unique matches keep a misplaced annotation from coloring the wrong passage.
+            start = text.find(phrase)
+            end = start + len(phrase)
+            if start < 0 or text.find(phrase, start + 1) >= 0:
+                continue
+            if (start and text[start - 1].isalnum() and phrase[0].isalnum()) or (
+                end < len(text) and text[end].isalnum() and phrase[-1].isalnum()
+            ):
+                continue
+            articles = _unique_references(_articles_for_ids(mention.get("source_ids"), references))
+            sources = [
+                {"url": article["url"].strip(), "country": country.strip()}
+                for article in articles if isinstance(country := article.get("source_country"), str) and country.strip()
+            ]
+            if sources:
+                spans.append((start, end, sources, articles))
+
+        parts = []
+        offset = 0
+        for start, end, sources, articles in sorted(spans, key=lambda span: (span[0], span[1])):
+            if start < offset:
+                continue
+            if start > offset:
+                parts.append({"text": text[offset:start]})
+            parts.append({"text": text[start:end], "sources": sources})
+            cited_articles.extend(articles)
+            offset = end
+        if offset < len(text):
+            parts.append({"text": text[offset:]})
+        sentences.append({"parts": parts})
+
+    prose = " ".join("".join(part["text"] for part in sentence["parts"]) for sentence in sentences)
+    return prose, sentences, _unique_references(cited_articles)
+
+
+def _clean_category_decision(value: dict, references: list[dict] | None = None) -> dict:
     if not isinstance(value, dict) or not _as_bool(value.get("include")):
         reason = value.get("exclusion_reason", "") if isinstance(value, dict) else ""
         return _excluded_decision(
             str(reason).strip() or "The category did not meet the inclusion threshold."
         )
 
-    paragraph = str(value.get("paragraph", "")).strip()
+    references = references or []
+    paragraph, sentences, cited_articles = _clean_annotated_sentences(value.get("sentences"), references)
+    paragraph = paragraph or str(value.get("paragraph", "")).strip()
     if not paragraph:
         return _excluded_decision("The synthesis response did not contain a paragraph.")
 
-    articles = value.get("supporting_articles", [])
-    if not isinstance(articles, list):
-        articles = []
-    articles = [article for article in articles if isinstance(article, dict)]
+    if sentences:
+        articles = _unique_references(_articles_for_ids(value.get("supporting_source_ids"), references) + cited_articles)
+        articles = [article for article in articles if article.get("role") != "source"]
+    else:
+        articles = value.get("supporting_articles", [])
+        articles = [article for article in articles if isinstance(article, dict)] if isinstance(articles, list) else []
+        paragraph = _replace_outlets_with_countries(_reader_text(paragraph), articles)
 
     examples = value.get("examples", [])
     if not isinstance(examples, list):
@@ -196,9 +273,8 @@ def _clean_category_decision(value: dict) -> dict:
     return {
         "include": True,
         "doctrinal_claim": claim,
-        "paragraph": _replace_outlets_with_countries(
-            _reader_text(paragraph), articles
-        ),
+        "paragraph": paragraph,
+        **({"sentences": sentences} if sentences else {}),
         "examples": [
             _replace_outlets_with_countries(example, articles)
             for example in examples
@@ -219,6 +295,10 @@ def _as_bool(value) -> bool:
 def _clean_overall_summary(value: dict, references: list[dict]) -> dict:
     if not isinstance(value, dict):
         return {"summary": "", "supporting_articles": []}
+
+    summary, sentences, cited_articles = _clean_annotated_sentences(value.get("sentences"), references, summary=True)
+    if sentences:
+        return {"summary": summary, "supporting_articles": cited_articles, "sentences": sentences}
 
     summary = _reader_text(str(value.get("summary", "")).strip())
     if not summary:

@@ -83,6 +83,68 @@ test('adapts full saved runs and deduplicates comparison articles', () => {
   assert.equal(result.analysis_articles[1].role, 'comparison');
 });
 
+test('saved runs and results snapshots preserve finding coverage per cited outlet', () => {
+  const { context, node } = createPage();
+  const first = { title: 'First outlet', url: 'https://one.example/story', source_country: 'Oman' };
+  const second = { title: 'Second outlet', url: 'https://two.example/story', source_country: 'Oman' };
+  const legacy = { title: 'Earlier source', url: 'https://three.example/story', source_country: 'Ireland' };
+  const key = 'agency_attribution';
+  const run = {
+    synthesis: { categories: { [key]: { paragraph: 'A finding', supporting_articles: [first, second, legacy] } } },
+    pair_analyses: [first, second].map((article, index) => ({ article_reference: article, category_answers: {
+      [key]: { comparison_article: { analysis: 'Coverage from outlet ' + index } },
+      other: { comparison_article: { analysis: 'An unrelated finding' } },
+    } })),
+  };
+  const results = context.parseResultsFile(JSON.stringify(run));
+  const snapshot = context.parseResultsFile(JSON.stringify(results));
+  const refs = snapshot.categories[0].supporting_articles;
+  assert.equal(refs[0].coverage, 'Coverage from outlet 0');
+  assert.equal(refs[1].coverage, 'Coverage from outlet 1');
+  assert.equal(refs[2].coverage, undefined);
+  context.renderResults(snapshot);
+  assert.match(node('#results').innerHTML, /id="finding-1-text-map"/);
+  assert.match(node('#results').innerHTML, /Coverage from outlet 0/);
+});
+
+test('Text maps use saved phrase metadata and give each country a consistent color', async () => {
+  const { context, node } = createPage();
+  const oman = { url: 'https://one.example/', country: 'Oman' };
+  const india = { url: 'https://two.example/', country: 'India' };
+  const saved = {
+    summary: 'The story concerns Oman. Several outlets emphasize costs.',
+    summary_sentences: [
+      { parts: [{ text: 'The story concerns Oman.' }] },
+      { parts: [{ text: 'Several outlets emphasize costs', sources: [oman, india] }, { text: '.' }] },
+    ],
+    categories: [{ paragraph: 'Costs are central.', sentences: [{ parts: [{ text: 'Costs', sources: [india] }, { text: ' are central.' }] }] }],
+  };
+  const roundTrip = context.parseResultsFile(JSON.stringify(context.parseResultsFile(JSON.stringify(saved))));
+  assert.equal(roundTrip.summary_sentences[1].parts[0].sources.length, 2);
+  assert.equal(roundTrip.categories[0].sentences[0].parts[0].sources[0].country, 'India');
+  await context.importResultsFile(file(roundTrip));
+  const html = node('#results').innerHTML;
+  assert.match(html, /id="overview-text-map"/);
+  assert.match(html, /id="finding-1-text-map"/);
+  assert.match(html, /summary-paragraph">The story concerns Oman\. <span data-map-countries="0 1">/);
+  assert.match(html, /data-map-selection="0 1"[^>]*>Several outlets emphasize costs<\/button>/);
+  const hue = html.match(/&quot;country&quot;:&quot;India&quot;,&quot;hue&quot;:([^}]+)/)[1];
+  assert.equal(html.split('&quot;country&quot;:&quot;India&quot;,&quot;hue&quot;:' + hue).length, 3);
+});
+
+test('legacy or misaligned sentence metadata leaves report prose and reference links intact', async () => {
+  const { context, node } = createPage();
+  await context.importResultsFile(file({
+    summary: 'Coverage from Oman [1] considers costs.',
+    summary_sentences: [{ parts: [{ text: 'An unrelated sentence.' }] }],
+    summary_supporting_articles: [{ title: 'Reference', url: 'https://one.example/', source_country: 'Oman', citation_id: 1 }],
+  }));
+  const html = node('#results').innerHTML;
+  assert.match(html, /summary-paragraph">Coverage from Oman <a href="https:\/\/one\.example\/"[^>]+>\[1\]<\/a> considers costs\./);
+  assert.match(html, /id="overview-text-map"/);
+  assert.doesNotMatch(html, /An unrelated sentence/);
+});
+
 test('reads UTF-8 files with a byte-order mark', () => {
   const { context } = createPage();
   const multilingual = { ...snapshot, summary: 'News: \u0623\u062e\u0628\u0627\u0631, \u65b0\u95fb' };

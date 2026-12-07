@@ -1,30 +1,20 @@
-"""Generate the question-specific conversations used by the Map tab."""
+"""Generate the analysis-wide conversation used by the Map tab."""
 
 import json
-from concurrent.futures import ThreadPoolExecutor
 
 from .config import MODEL_PERSPECTIVES
 from .llm import api_chat, extract_json
-from .prompts import CATEGORY_PLAIN_LABELS
 from .stage2_query_plan import normalize_country
 
 
 OVERVIEW_QUESTION = "What do the articles disagree on?"
-CATEGORY_QUESTIONS = {
-    "worthy_unworthy_victims": "Whose pain gets attention?",
-    "agency_attribution": "Who gets blamed?",
-    "presuppositions_doctrine": "What do the articles take for granted?",
-    "selective_criteria": "How are actions judged?",
-    "suppressed_alternative": "What else might explain what happened?",
-    "smoke_and_discrepancies": "What distracts from the story or doesn't add up?",
-}
 
 
 class ConversationInputError(ValueError):
-    """The supplied results or question selection cannot generate a conversation."""
+    """The supplied results cannot generate a conversation."""
 
 
-CONVERSATION_SYSTEM = """Write a short scene for ClearFrame. Imagine people around a table talking about the
+CONVERSATION_SYSTEM = """Write one continuous conversation for ClearFrame about the full analysis. Imagine people around a table talking about the
 same news story. Use simple words, contractions, and short sentences. Write what someone could say out loud.
 
 Each speaker voices the view supported by their articles. Use we, our, or us to say what matters to them,
@@ -40,24 +30,23 @@ answer anyone who spoke earlier. Let them pick up the point they care about, eve
 Don't have them restate the earlier line to introduce their answer. They can push back, say what they'd do,
 ask a real question, or change their minds if the evidence supports it.
 
-Write the spoken lines first. The source article (ID "source") opens by answering the question. Let every
-comparison speaker take a turn. The source closes by answering a point raised by another speaker, and speaks
-only at the start and the end.
-For an overview, pick a short question about the story. For a category, use the supplied question.
+Choose a short question that gets to the heart of this story. Open with a concrete point that gives someone
+else a reason to respond. Work the substance of every supplied finding into the exchange, including the
+specific disagreements, shared assumptions, and uncertainties that matter to the overall analysis. Let a
+consequence, objection, or unanswered question lead into the next finding. Overlapping findings can come up
+in the same exchange. Avoid a series of mini-interviews, category announcements, or repeated introductions.
 
-Here is a made-up example for "When should the bridge reopen?"
-1. Source: We could get buses running on Friday. The crew says one lane will be ready.
-2. Another speaker: One lane won't help us much if it's full of trucks. Can the buses go first?
-3. Another speaker: Friday works for us. What happens if the bridge fails its safety check?
-4. Source: We'd let the buses go first. Trucks can wait an hour.
-Turn 3 answers turn 1. Turn 4 answers turn 2. Those links are for the map. The speakers never announce them.
+Choose who opens, who follows up, and who has the last word based on what each speaker can contribute.
+Speakers can return as often as the discussion needs. Choose the order of the findings and the number of
+turns for each speaker yourself. End when the speakers have worked through the findings, leaving any real
+disagreement or open question intact.
 
 Return one JSON object in this order:
 1. "question": the question text.
 2. "turns": the entire scene in order. Each entry has only "speaker_id" (use the supplied ID) and "text"
    (only the words this person says, without speaker labels, stage directions, or citation markers).
 3. "annotations": after the entire scene, add one entry per turn with its one-based number in "turn". Set
-   "reply_to" to the one-based number of the earlier turn it answers, or null for the opener. Use "shared"
+   "reply_to" to the one-based number of the earlier turn it answers, or null for the opener. Set "relation" to "shared"
    for a point of agreement, "contrast" for disagreement, "reply" for another kind of answer, and null for the
    opener. In "comparison", give points of agreement or disagreement a short map label, and use an empty
    string otherwise. In "article_ids", list only the IDs assigned to that speaker that support the line.
@@ -67,7 +56,7 @@ Return one JSON object in this order:
 
 def _conversation_input(data):
     if not isinstance(data, dict) or not isinstance(data.get("summary"), str) or not data["summary"].strip():
-        raise ConversationInputError("These results have no comparison summary for the map conversations.")
+        raise ConversationInputError("These results have no comparison summary for the map conversation.")
 
     articles = {}
 
@@ -88,19 +77,16 @@ def _conversation_input(data):
         register(article)
     summary_ids = [register(article) for article in data.get("summary_supporting_articles") or []]
     findings = []
-    for index, category in enumerate(data.get("categories") or [], 1):
-        key = category.get("key") or ""
-        label = category.get("label") or CATEGORY_PLAIN_LABELS.get(key) or "this finding"
+    for category in data.get("categories") or []:
         findings.append({
-            "id": f"finding-{index}", "category": key,
-            "question": CATEGORY_QUESTIONS.get(key, f"What does this story show about {label.rstrip('?')}?"),
+            "category": category.get("label") or category.get("key"),
             "finding": category["paragraph"],
             "article_ids": [register(article) for article in category.get("supporting_articles") or []],
         })
     references = list(articles.values())
     source = next((article for article in references if article["role"] == "source"), None)
     if source is None:
-        raise ConversationInputError("These results must identify the original source article to generate conversations.")
+        raise ConversationInputError("These results must identify the original source article to generate the conversation.")
 
     source_country = normalize_country(source["source_country"])
     countries = {}
@@ -132,16 +118,14 @@ def _conversation_input(data):
         for pair in analysis.get("pair_extractions") or []
         if (url := (pair.get("article_reference") or {}).get("url")) in by_url
     ]
-    context = {
-        "articles": references, "speakers": speakers, "summary": data["summary"],
+    return {
+        "articles": references, "speakers": speakers, "summary": data["summary"], "findings": findings,
         "summary_article_ids": [identifier for identifier in summary_ids if identifier in included_ids],
         "source_extraction": analysis.get("source_extraction") or {}, "pair_evidence": pair_evidence,
     }
-    topics = [{"id": "overview", "question": OVERVIEW_QUESTION}, *findings]
-    return context, topics
 
 
-def _clean_conversation(raw, topic, speakers):
+def _clean_conversation(raw, speakers):
     view = json.loads(extract_json(raw))
     if not isinstance(view, dict) or not isinstance(view.get("turns"), list):
         raise ValueError("The model returned no conversation")
@@ -186,50 +170,19 @@ def _clean_conversation(raw, topic, speakers):
     if not turns:
         raise ValueError("The model returned no usable turns")
 
-    question = topic["question"]
-    proposed_question = view.get("question")
-    if topic["id"] == "overview" and isinstance(proposed_question, str) and proposed_question.strip():
-        question = proposed_question.strip()
-    return {"id": topic["id"], "question": question, "turns": turns}
+    question = view.get("question")
+    question = question.strip() if isinstance(question, str) and question.strip() else OVERVIEW_QUESTION
+    return {"id": "overview", "question": question, "turns": turns}
 
 
-def _generate_conversation(client, context, topic, findings):
-    category = topic.get("category")
-    if category is not None:
-        context = {
-            **context,
-            "pair_evidence": [
-                {**pair, "category_answers": {category: pair["category_answers"][category]}}
-                for pair in context["pair_evidence"] if category in pair["category_answers"]
-            ],
-        }
-    payload = {
-        **context, "topic": topic,
-        **({"findings": findings} if category is None else {}),
-    }
+def generate_perspective_map(data, client):
+    context = _conversation_input(data)
     raw = api_chat(
-        client, system=CONVERSATION_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
-        model=MODEL_PERSPECTIVES, max_tokens=max(2500, len(context["speakers"]) * 350),
+        client, system=CONVERSATION_SYSTEM, user=json.dumps(context, ensure_ascii=False),
+        model=MODEL_PERSPECTIVES,
+        max_tokens=max(2500, len(context["findings"]) * 900 + len(context["speakers"]) * 350),
         response_format={"type": "json_object"}, retry_rate_limits=False,
     )
-    return _clean_conversation(raw, topic, context["speakers"])
-
-
-def generate_perspective_map(data, client, question_ids=None):
-    context, topics = _conversation_input(data)
-    if question_ids is not None:
-        if (not isinstance(question_ids, list) or not question_ids
-                or any(not isinstance(identifier, str) for identifier in question_ids)
-                or not set(question_ids) <= {topic["id"] for topic in topics}):
-            raise ConversationInputError("Choose a question from this comparison to try again.")
-    selected = [topic for topic in topics if question_ids is None or topic["id"] in question_ids]
-    questions = []
-    with ThreadPoolExecutor(max_workers=min(len(selected), 1 + len(CATEGORY_QUESTIONS))) as executor:
-        jobs = [executor.submit(_generate_conversation, client, context, topic, topics[1:]) for topic in selected]
-        for topic, job in zip(selected, jobs):
-            try:
-                questions.append(job.result())
-            except Exception:
-                # Keep successful conversations usable and let readers retry this question.
-                questions.append({"id": topic["id"], "question": topic["question"], "turns": []})
-    return {"version": 3, "speakers": context["speakers"], "article_references": context["articles"], "questions": questions}
+    conversation = _clean_conversation(raw, context["speakers"])
+    return {"version": 3, "speakers": context["speakers"], "article_references": context["articles"],
+            "questions": [conversation]}

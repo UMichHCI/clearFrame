@@ -833,6 +833,19 @@ without evidence or label uncertainty itself as smoke.
 """,
 }
 
+SENTENCE_SOURCES_GUIDANCE = """
+Return the prose as a sentences array, with one complete sentence per entry.
+In each entry, add a mentions array for phrases that convey specific articles' framing,
+evidence, or viewpoints. Copy the shortest meaningful phrase verbatim from that
+sentence and attach source_ids, the 1-based positions in article_references that support
+that phrase. The phrase may describe a viewpoint without naming a country. Use separate,
+non-overlapping phrases for different viewpoints in the same sentence. When the same
+phrase is supported by multiple articles, list their IDs together. Choose phrases that
+occur only once within the sentence. Leave mentions empty for transitions, background,
+or conclusions with no specific source. Do not attach a source just because its country
+is mentioned as a place, government, actor, or topic. Only use articles in article_references.
+"""
+
 CATEGORY_SYNTHESIS_SYSTEM = """
 You synthesize one ClearFrame category independently from every other category.
 
@@ -887,7 +900,7 @@ Background knowledge cannot substitute for an observed difference between the ar
 - In the paragraph, describe comparison articles by source_country, not by URL or
   outlet domain. For example, write "articles from Oman and Iran", not
   "articles from omanobserver.om and iranherald.com".
-- Put the exact articles used in the supporting_articles list.
+- Put the IDs of the comparison articles used in the supporting_source_ids list.
 
 Before returning, check each paragraph: could a reader understand it without knowing media
 theory, and can the reader distinguish the article evidence for its main finding from
@@ -901,22 +914,22 @@ Could the reader name the affected groups, actor-action relationship, assumed pr
 or evaluative standards relevant to this category? If not, rewrite the finding with
 those specifics. If the evidence cannot supply them, exclude the category.
 
-When include is false, leave the claim, paragraph, examples, and supporting_articles empty
+When include is false, leave the claim, sentences, examples, and supporting_source_ids empty
 and give a short exclusion_reason. Return ONLY valid JSON, no markdown fences:
 {
   "include": true,
   "doctrinal_claim": "<one sentence naming the tacit premise in your article>",
-  "paragraph": "<one paragraph whose first sentence explicitly answers the category question, followed by evidence and explanation of the assumption and its consequences>",
+  "sentences": [
+    {"text": "<sentence>", "mentions": [{"phrase": "<verbatim phrase from text>", "source_ids": [1]}]}
+  ],
   "examples": [
     "<specific example from your article and why it supports the claim>",
     "<specific example from a comparison article and why it exposes the taken-for-granted idea>"
   ],
-  "supporting_articles": [
-    {"title": "<title>", "outlet": "<domain>", "source_country": "<country>", "url": "<url>"}
-  ],
+  "supporting_source_ids": [2],
   "exclusion_reason": ""
 }
-""" + COUNTRY_CONTEXT_GUIDANCE + READER_OUTPUT_GUIDANCE
+""" + SENTENCE_SOURCES_GUIDANCE + COUNTRY_CONTEXT_GUIDANCE + READER_OUTPUT_GUIDANCE
 
 OVERALL_SUMMARY_SYSTEM = """
 You write ClearFrame's overall synthesis of what the category analysis reveals beneath
@@ -978,6 +991,8 @@ viewpoints inform the synthesis without turning it into an article-by-article su
 
 Return ONLY valid JSON, no markdown fences:
 {
-  "summary": "<one plain-language narrative connecting the assumptions and limits exposed by the category findings>"
+  "sentences": [
+    {"text": "<sentence>", "mentions": [{"phrase": "<verbatim phrase from text>", "source_ids": [1]}]}
+  ]
 }
-""" + COUNTRY_CONTEXT_GUIDANCE + READER_OUTPUT_GUIDANCE
+""" + SENTENCE_SOURCES_GUIDANCE + COUNTRY_CONTEXT_GUIDANCE + READER_OUTPUT_GUIDANCE

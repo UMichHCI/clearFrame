@@ -154,6 +154,45 @@ class CategorySynthesisTests(unittest.TestCase):
             "supporting_articles": [],
         })
 
+    def test_findings_and_summary_attach_validated_sources_to_exact_phrases(self):
+        category = "agency_attribution"
+        original = {"url": "https://original.example", "source_country": "United States", "role": "source"}
+        oman = {"url": "https://oman.example", "source_country": "Oman", "outlet": "oman.example"}
+        india = {"url": "https://india.example", "source_country": "India"}
+        evidence = [{"article_reference": article, "category_answers": {category: {"meaningful_difference": True}}}
+                    for article in [oman, india]]
+        sentences = [{"text": "The original article describes shipping costs in Brazil, but rivals stress delays.", "mentions": [
+            {"phrase": "The original article", "source_ids": [1]},
+            {"phrase": "rivals stress delays", "source_ids": [2, 3, 99, True, 2]},
+            {"phrase": "Brazil", "source_ids": [100]},
+            {"phrase": "shipping charges", "source_ids": [2]},
+        ]}, {"text": "That changes the scope of the comparison.", "mentions": []}]
+
+        with patch("clearframe.stage9_synthesis.api_chat", side_effect=[
+            json.dumps({"include": True, "sentences": sentences, "supporting_source_ids": [2, 3, 100]}),
+            json.dumps({"sentences": sentences}),
+        ]) as mocked:
+            result = synthesize_category_paragraphs(evidence, "Source text", object(), original)
+
+        finding = result["categories"][category]
+        self.assertEqual(finding["paragraph"], "Your article describes shipping costs in Brazil, but rivals stress delays. "
+                         "That changes the scope of the comparison.")
+        expected = [
+            {"parts": [
+                {"text": "Your article", "sources": [{"url": original["url"], "country": "United States"}]},
+                {"text": " describes shipping costs in Brazil, but "},
+                {"text": "rivals stress delays", "sources": [{"url": oman["url"], "country": "Oman"},
+                                                          {"url": india["url"], "country": "India"}]},
+                {"text": "."},
+            ]},
+            {"parts": [{"text": "That changes the scope of the comparison."}]},
+        ]
+        self.assertEqual(finding["sentences"], expected)
+        self.assertEqual(result["summary_sentences"], expected)
+        self.assertEqual(finding["supporting_articles"], [oman, india])
+        self.assertEqual(result["summary_supporting_articles"], [original, oman, india])
+        self.assertEqual(mocked.call_count, 2)
+
     def test_empty_or_failed_summary_does_not_erase_category_findings(self):
         categories = {"first": {"paragraph": "A supported finding.", "supporting_articles": []}}
         for response in ({"summary": ""}, []):

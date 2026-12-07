@@ -1,9 +1,9 @@
 import json
 import unittest
-from threading import Barrier
 from unittest.mock import patch
 
-from clearframe.perspectives import CATEGORY_QUESTIONS, generate_perspective_map
+from clearframe.perspectives import generate_perspective_map
+from clearframe.prompts import CHOMSKY_CATEGORIES
 
 
 def results(category_keys):
@@ -46,51 +46,28 @@ def model_response():
 
 
 class MapConversationTests(unittest.TestCase):
-    def test_all_questions_start_together_and_share_the_article_roster(self):
-        barrier = Barrier(1 + len(CATEGORY_QUESTIONS), timeout=5)
-        seen = {}
+    def test_conversation_uses_the_findings_and_article_roster_together(self):
+        with patch("clearframe.perspectives.api_chat", return_value=json.dumps(model_response())) as api:
+            view = generate_perspective_map(results(CHOMSKY_CATEGORIES), object())
 
-        def generate(_client, *, user, **_options):
-            payload = json.loads(user)
-            seen[payload["topic"]["id"]] = payload
-            barrier.wait()
-            return json.dumps(model_response())
-
-        with patch("clearframe.perspectives.api_chat", side_effect=generate):
-            view = generate_perspective_map(results(CATEGORY_QUESTIONS), object())
-
+        payload = json.loads(api.call_args.kwargs["user"])
         self.assertEqual(view["version"], 3)
-        self.assertEqual(len(seen), 7)
+        api.assert_called_once()
         self.assertEqual([speaker["country"] for speaker in view["speakers"]], ["United States", "France", "Germany"])
         self.assertEqual(view["speakers"][1]["article_ids"], ["article-2", "article-4"])
-        self.assertEqual([question["question"] for question in view["questions"]],
-                         [model_response()["question"], *CATEGORY_QUESTIONS.values()])
-        self.assertEqual(len(seen["overview"]["findings"]), 6)
-        self.assertEqual(set(seen["finding-2"]["pair_evidence"][0]["category_answers"]), {"agency_attribution"})
-        for question in view["questions"]:
-            self.assertEqual([turn["speaker_id"] for turn in question["turns"]],
-                             ["source", "country-1", "country-2", "source"])
-            self.assertEqual([turn["reply_to"] for turn in question["turns"]], [None, 1, 2, 3])
+        self.assertEqual([question["question"] for question in view["questions"]], [model_response()["question"]])
+        self.assertEqual([finding["category"] for finding in payload["findings"]], list(CHOMSKY_CATEGORIES))
+        self.assertEqual(set(payload["pair_evidence"][0]["category_answers"]), set(CHOMSKY_CATEGORIES))
 
-    def test_failed_request_can_be_retried_without_regenerating_the_others(self):
+    def test_failed_request_can_be_retried(self):
         data = results(["agency_attribution"])
-
-        def fail_category(_client, *, user, **_options):
-            if json.loads(user)["topic"]["id"] == "finding-1":
-                raise RuntimeError("The model did not return a conversation")
-            return json.dumps(model_response())
-
-        with patch("clearframe.perspectives.api_chat", side_effect=fail_category):
-            view = generate_perspective_map(data, object())
-        self.assertEqual(len(view["questions"][0]["turns"]), 4)
-        self.assertEqual(view["questions"][1], {"id": "finding-1", "question": "Who gets blamed?", "turns": []})
-
+        with patch("clearframe.perspectives.api_chat", side_effect=RuntimeError("Model unavailable")):
+            with self.assertRaises(RuntimeError):
+                generate_perspective_map(data, object())
         with patch("clearframe.perspectives.api_chat", return_value=json.dumps(model_response())) as api:
-            retried = generate_perspective_map(data, object(), ["finding-1"])
+            retried = generate_perspective_map(data, object())
         api.assert_called_once()
-        self.assertEqual(retried["questions"][0]["id"], "finding-1")
-        self.assertEqual(len(retried["questions"][0]["turns"]), 4)
-        self.assertEqual(retried["article_references"], view["article_references"])
+        self.assertEqual(retried["questions"][0]["turns"], model_response()["turns"])
 
     def test_model_wording_is_displayed_and_replies_can_skip_turns(self):
         draft = model_response()

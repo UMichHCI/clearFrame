@@ -15,6 +15,7 @@ const saveResultsBtn = $("#saveResults");
 const sectionModes = new Map(), renderedMemes = new Map();
 let memeState = 'idle', memeError = '', memeController = null, memeRenderVersion = 0;
 let perspectiveState = 'idle', perspectiveError = '', perspectiveController = null, perspectiveVersion = 0;
+const textMaps = [];
 let running = false, rawLog = "", latestResults = null;
 let runGeneration = 0;
 
@@ -47,6 +48,28 @@ let savedKey = null;
 try { savedKey = localStorage.getItem(KEY_STORE); } catch (_err) { /* Storage may be blocked. */ }
 if (savedKey){ keyEl.value = savedKey; rememberEl.checked = true; }
 
+function setSetupOpen(open){
+  $('#setup').hidden = !open;
+  $('#toggleSetup').setAttribute('aria-expanded', String(open));
+}
+
+function showReader(){
+  $('#reader').hidden = false;
+  $('#toggleSetup').hidden = false;
+  setSetupOpen(false);
+}
+
+$('#toggleSetup').onclick = () => {
+  const open = $('#setup').hidden;
+  setSetupOpen(open);
+  if (open) $('#url').focus();
+};
+
+function focusApiKey(){
+  setSetupOpen(true);
+  keyEl.focus();
+}
+
 // Tabs
 function showTab(which){
   const con = which === "console";
@@ -59,7 +82,6 @@ function showTab(which){
   });
   $("#consoleView").style.display = con ? "" : "none";
   $("#resultsTools").style.display = res ? "" : "none";
-  $("#resultsImport").style.display = res ? "" : "none";
   resultsEl.style.display = res ? "" : "none";
   analysisEl.style.display = ana ? "" : "none";
 }
@@ -267,18 +289,21 @@ function articleLink(article){
   return url ? '<a href="' + escapeAttribute(url) + '" target="_blank" rel="noopener noreferrer">' + title + '</a>' : title;
 }
 
-function reportArticles(articles){
+function reportArticles(articles, locations){
   return '<ul class="article-list">' + articles.map(article => {
-    const metadata = [article.source_country, article.outlet].filter(Boolean).join(" / ");
+    const location = locations?.get(article.source_country);
+    const metadata = [location ? countryButton(article.source_country, [location]) : escapeHtml(article.source_country),
+      escapeHtml(article.outlet)].filter(Boolean).join(' / ');
     const number = article.citation_id ? '[' + escapeHtml(String(article.citation_id)) + '] ' : '';
-    return '<li>' + number + articleLink(article) +
-      (metadata ? '<span class="article-meta">' + escapeHtml(metadata) + '</span>' : '') + '</li>';
+    return '<li' + (location ? ' data-map-countries="' + location.id + '"' : '') + '>' + number + articleLink(article) +
+      (metadata ? '<span class="article-meta">' + metadata + '</span>' : '') +
+      (location && article.coverage ? '<p class="text-map-evidence">' + textAsHtml(article.coverage) + '</p>' : '') + '</li>';
   }).join('') + '</ul>';
 }
 
-function reportReferences(articles){
+function reportReferences(articles, mapCountries){
   if (!articles.length) return '';
-  return '<div class="references"><h4>Supporting articles</h4>' + reportArticles(articles) + '</div>';
+  return '<div class="references"><h4>Supporting articles</h4>' + reportArticles(articles, mapCountries) + '</div>';
 }
 
 function findingAsHtml(paragraph){
@@ -286,6 +311,120 @@ function findingAsHtml(paragraph){
   const split = text.search(/(?<=[.!?])\s+(?=[A-Z])/);
   if (split === -1) return '<strong>' + textAsHtml(text) + '</strong>';
   return '<strong>' + textAsHtml(text.slice(0, split)) + '</strong>' + textAsHtml(text.slice(split));
+}
+
+function countryButton(label, locations){
+  const stops = locations.flatMap(({ hue }, index) => [100 * index / locations.length, 100 * (index + 1) / locations.length]
+    .map(position => 'hsl(' + hue + ' 40% 39%) ' + position + '%'));
+  const countries = locations.map(location => location.country).join(', ');
+  return '<button type="button" class="text-map-country" data-map-selection="' + locations.map(location => location.id).join(' ') +
+    '" style="--map-underline:linear-gradient(90deg,' + stops.join(',') + ')" aria-pressed="false"' +
+    ' aria-label="' + escapeAttribute(label + ' (' + countries + ')') + '">' + escapeHtml(label) + '</button>';
+}
+
+function readSentenceMetadata(text, metadata){
+  if (!Array.isArray(metadata) || !metadata.length) return null;
+  const sentences = [];
+  for (const sentence of metadata){
+    if (!Array.isArray(sentence?.parts) || !sentence.parts.length) return null;
+    const parts = [];
+    for (const part of sentence.parts){
+      if (typeof part?.text !== 'string' || !part.text) return null;
+      const sources = Array.isArray(part.sources) ? part.sources.flatMap(source =>
+        typeof source?.country === 'string' && source.country.trim() && typeof source.url === 'string' && safeHttpUrl(source.url)
+          ? [{ url: source.url.trim(), country: source.country.trim() }] : []) : [];
+      parts.push(sources.length ? { text: part.text, sources } : { text: part.text });
+    }
+    sentences.push({ parts });
+  }
+  const prose = sentences.map(sentence => sentence.parts.map(part => part.text).join('')).join(' ');
+  return prose === text ? sentences : null;
+}
+
+function mappedReportText(id, text, refs, byUrl, colorFor, { finding = false, citations = refs, metadata } = {}){
+  const enrich = article => {
+    const url = article.url?.trim();
+    const metadata = byUrl.get(url);
+    return { ...article, url, title: article.title || metadata?.title, outlet: article.outlet || metadata?.outlet,
+      source_country: article.source_country?.trim() || metadata?.source_country?.trim() || '' };
+  };
+  const seen = new Set();
+  refs = refs.map(enrich).filter(article => {
+    if (!article.url) return true;
+    if (seen.has(article.url)) return false;
+    seen.add(article.url);
+    return true;
+  });
+  const sentences = readSentenceMetadata(text, metadata);
+  const citedCountries = sentences?.flatMap(sentence => sentence.parts.flatMap(part => part.sources?.map(source => source.country) || [])) || [];
+  const countries = [...new Set([...citedCountries, ...refs.map(article => article.source_country)])].filter(Boolean);
+  const locations = countries.map((country, index) => ({ id: String(index), country, hue: colorFor(country) }));
+  const byCountry = new Map(locations.map(location => [location.country, location]));
+  let prose = finding ? '<p class="finding-body">' + findingAsHtml(text) + '</p>' : summaryAsHtml(text, citations);
+  if (sentences){
+    const body = sentences.map((sentence, index) => {
+      const related = new Set();
+      let html = sentence.parts.map(part => {
+        const partCountries = [...new Set(part.sources?.map(source => source.country))];
+        if (!partCountries.length) return textAsHtml(part.text);
+        const partLocations = partCountries.map(country => byCountry.get(country));
+        partLocations.forEach(location => related.add(location.id));
+        return countryButton(part.text, partLocations);
+      }).join('');
+      if (finding && index === 0) html = '<strong>' + html + '</strong>';
+      return related.size ? '<span data-map-countries="' + [...related].join(' ') + '">' + html + '</span>' : html;
+    }).join(' ');
+    prose = '<p class="' + (finding ? 'finding-body' : 'summary-paragraph') + '">' + body + '</p>';
+  }
+  if (!locations.length) return prose + reportReferences(refs);
+  // Old reports still have their citations and source locations, while fresh reports carry annotation data.
+  if (!sentences && !finding) prose = prose.replaceAll('<p>', '<p class="summary-paragraph">');
+  return '<div class="report-text-map" data-locations="' + escapeAttribute(JSON.stringify(locations)) + '">' +
+    '<div class="text-map-prose">' + prose + reportReferences(refs, byCountry) + '</div>' +
+    '<aside class="text-map-aside" aria-label="Source locations"><p class="text-map-label">Source locations</p>' +
+    '<section id="' + id + '-text-map"></section>' +
+    '<p class="text-map-status" role="status"></p></aside></div>';
+}
+
+function clearTextMaps(){
+  textMaps.forEach(view => view.destroy());
+  textMaps.length = 0;
+}
+
+function mountTextMaps(){
+  const worldMap = globalThis.ClearFrameWorldMap;
+  if (!worldMap) return;
+  for (const region of resultsEl.querySelectorAll('.report-text-map')){
+    const locations = JSON.parse(region.dataset.locations);
+    const passages = [...region.querySelectorAll('[data-map-countries]')];
+    const buttons = [...region.querySelectorAll('[data-map-selection]')];
+    const status = region.querySelector('.text-map-status');
+    let selected = '';
+    const map = worldMap.mount(region.querySelector('.text-map-aside > section'), {
+      coverage: true,
+      perspectives: locations,
+      onCountrySelect: country => selectCountries(country, true),
+    });
+    textMaps.push(map);
+    buttons.forEach(button => button.addEventListener('click', () => selectCountries(button.dataset.mapSelection)));
+
+    function selectCountries(selection, fromMap){
+      const key = selection.split(' ').sort().join(' ');
+      selected = selected === key ? '' : key;
+      const selectedIds = new Set(selected ? selected.split(' ') : []);
+      const highlighted = [];
+      for (const passage of passages){
+        const active = passage.dataset.mapCountries.split(' ').some(id => selectedIds.has(id));
+        passage.classList.toggle('is-map-highlighted', active);
+        if (active) highlighted.push(passage);
+      }
+      buttons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.mapSelection.split(' ').sort().join(' ') === selected)));
+      map.selectCountries(selectedIds);
+      status.textContent = !selected ? '' : locations.filter(location => selectedIds.has(location.id)).map(location => location.country).join(', ') +
+        (highlighted.length ? ' highlighted in this section.' : ' selected on the map.');
+      if (fromMap) highlighted[0]?.scrollIntoView({ block: 'nearest' });
+    }
+  }
 }
 
 function sectionViewModes(id){
@@ -303,8 +442,8 @@ function sectionViews(id, label, highContent){
   const middlePanel = id === 'overview' ? '<div id="overview-middle" class="section-middle" role="tabpanel" aria-labelledby="overview-tab-middle" tabindex="0" hidden>' +
     '<div id="perspectiveControls" class="meme-controls">' +
     '<p id="perspectiveStatus" class="meme-status" role="status" aria-live="polite"></p>' +
-    '<p id="perspectivePrivacy" class="meme-privacy">OpenAI writes one conversation per question using your account.</p>' +
-    '<button type="button" id="generatePerspectives" class="generate-memes" data-generate-perspectives>Generate conversations</button></div><div id="overview-map"></div></div>' : '';
+    '<p id="perspectivePrivacy" class="meme-privacy">OpenAI uses your account to write a conversation covering all findings.</p>' +
+    '<button type="button" id="generatePerspectives" class="generate-memes" data-generate-perspectives>Generate conversation</button></div><div id="overview-map"></div></div>' : '';
   return '<div class="section-modes" role="tablist" aria-label="View for ' + escapeAttribute(label) + '">' +
     '<button id="' + id + '-tab-high" type="button" role="tab" aria-selected="true" aria-controls="' + id + '-high" data-section="' + id + '" data-section-mode="high">Text</button>' +
     middleTab + comicTab +
@@ -324,6 +463,7 @@ function sectionViews(id, label, highContent){
 
 function renderResults(data){
   globalThis.ClearFrameComic?.clear();
+  clearTextMaps();
   if (perspectiveController) perspectiveController.abort();
   perspectiveController = null; perspectiveVersion += 1;
   perspectiveState = 'idle'; perspectiveError = '';
@@ -334,12 +474,20 @@ function renderResults(data){
   memeState = 'idle'; memeError = '';
   sectionModes.clear(); renderedMemes.clear();
   latestResults = data;
+  showReader();
+  $("#resultsTools").hidden = false;
   saveResultsBtn.disabled = false;
   copyResultsBtn.disabled = false;
   printResultsBtn.disabled = false;
   const cats = data.categories || [];
   const articles = data.analysis_articles || [];
   const source = articles.find(article => article.role === 'source');
+  const byUrl = new Map(articles.filter(article => article.url).map(article => [article.url.trim(), article]));
+  const hues = new Map();
+  const colorFor = country => {
+    if (!hues.has(country)) hues.set(country, (hues.size * 137.508 + 24) % 360);
+    return hues.get(country);
+  };
   const comparisons = articles.filter(article => article.role !== 'source');
   const countries = new Set(articles.map(article => article.source_country).filter(Boolean));
   $("#resCount").textContent = cats.length ? String(cats.length) : '';
@@ -358,14 +506,18 @@ function renderResults(data){
   }
   if (data.summary){
     const refs = data.summary_supporting_articles || [];
+    // Current summaries draw on findings and may omit their own citations.
+    const support = refs.length ? refs : cats.flatMap(category => (category.supporting_articles || [])
+      .map(({ citation_id, coverage, ...article }) => article));
     html += '<section class="overview" id="overview" aria-labelledby="overviewHeading"><h2 id="overviewHeading">What we found</h2>' +
-      sectionViews('overview', 'What we found', summaryAsHtml(data.summary, refs) + reportReferences(refs)) + '</section>';
+      sectionViews('overview', 'What we found', mappedReportText('overview', data.summary, support, byUrl, colorFor,
+        { citations: refs, metadata: data.summary_sentences })) + '</section>';
   }
   html += '<div id="report-sections">';
   if (cats.length){
     html += '<nav class="report-contents" aria-label="Findings in this comparison"><h2>In this comparison</h2><ol>';
     cats.forEach((category, index) => {
-      html += '<li><a href="#finding-' + (index + 1) + '"><span class="index">' + String(index + 1).padStart(2, '0') +
+      html += '<li><a href="#finding-' + (index + 1) + '" data-finding-link><span class="index">' + String(index + 1).padStart(2, '0') +
         '</span>' + escapeHtml(categoryTitle(category)) + '</a></li>';
     });
     html += '</ol></nav>';
@@ -377,14 +529,15 @@ function renderResults(data){
   }
   cats.forEach((category, index) => {
     const number = index + 1;
+    const id = 'finding-' + number;
     const description = CATEGORY_DESCRIPTIONS[category.key];
-    html += '<section class="finding" id="finding-' + number + '" aria-labelledby="findingHeading-' + number + '">' +
+    const refs = category.supporting_articles || [];
+    html += '<section class="finding" id="' + id + '" aria-labelledby="findingHeading-' + number + '">' +
       '<div class="finding-heading"><span class="finding-number">' + String(number).padStart(2, '0') + '</span>' +
       '<h3 id="findingHeading-' + number + '">' + escapeHtml(categoryTitle(category)) + '</h3></div>' +
-      sectionViews('finding-' + number, categoryTitle(category),
+      sectionViews(id, categoryTitle(category),
       (description ? '<p class="finding-description">' + escapeHtml(description) + '</p>' : '') +
-      '<p class="finding-body">' + findingAsHtml(category.paragraph) + '</p>' +
-      reportReferences(category.supporting_articles || [])) + '</section>';
+      mappedReportText(id, category.paragraph, refs, byUrl, colorFor, { finding: true, metadata: category.sentences })) + '</section>';
   });
   html += '</section>';
   if (comparisons.length){
@@ -401,13 +554,16 @@ function renderResults(data){
     html += '<footer class="report-note">' + textAsHtml(data.structural_note) + '</footer>';
   }
   resultsEl.innerHTML = html + '</div></article>';
+  mountTextMaps();
   if (data.summary) globalThis.ClearFrameComic?.mount($('#overview-comic'), {
-    data, getApiKey:() => keyEl.value.trim(), focusKey:() => keyEl.focus(), onChange:updatePrintAvailability,
+    data, getApiKey:() => keyEl.value.trim(), focusKey:focusApiKey, onChange:updatePrintAvailability,
   });
   updateMemeControls();
   updatePerspectiveControls();
   if (data.perspective_map && data.summary) renderPerspectiveMap(data);
   if (data.meme_view && ClearFrameMemes.itemIds(data).length) void renderMemeCards(data);
+  const hash = globalThis.location?.hash;
+  if (hash && /^#finding-\d+$/.test(hash)) showSectionMode(hash.slice(1), 'high');
 }
 
 function showSectionMode(id, mode){
@@ -471,17 +627,15 @@ function updateMemeControls(){
 
 function updatePerspectiveControls(){
   const busy = perspectiveState === 'generating';
-  const hasConversations = latestResults?.perspective_map?.version === 3;
-  $('#regeneratePerspectives').hidden = sectionModes.get('overview') !== 'middle' || !hasConversations;
+  const hasConversation = latestResults?.perspective_map?.version === 3;
+  $('#regeneratePerspectives').hidden = sectionModes.get('overview') !== 'middle' || !hasConversation;
   $('#regeneratePerspectives').disabled = busy;
-  const retry = $('#retryMapQuestion');
-  if (retry) retry.disabled = busy;
   if (sectionModes.has('overview')){
-    $('#perspectiveControls').hidden = hasConversations && perspectiveState === 'ready';
-    $('#generatePerspectives').hidden = busy || hasConversations;
-    $('#generatePerspectives').textContent = perspectiveState === 'error' ? 'Try again' : 'Generate conversations';
-    $('#perspectivePrivacy').hidden = busy || hasConversations;
-    $('#perspectiveStatus').textContent = busy ? 'Generating map conversations…' :
+    $('#perspectiveControls').hidden = hasConversation && perspectiveState === 'ready';
+    $('#generatePerspectives').hidden = busy || hasConversation;
+    $('#generatePerspectives').textContent = perspectiveState === 'error' ? 'Try again' : 'Generate conversation';
+    $('#perspectivePrivacy').hidden = busy || hasConversation;
+    $('#perspectiveStatus').textContent = busy ? 'Generating the map conversation…' :
       perspectiveState === 'error' ? perspectiveError : '';
     $('#perspectiveStatus').dataset.state = perspectiveState;
   }
@@ -490,9 +644,7 @@ function updatePerspectiveControls(){
 
 function renderPerspectiveMap(data){
   try {
-    ClearFramePerspectives.render($('#overview-map'), data.perspective_map, {
-      onRetry: id => void generatePerspectiveMap({ questionIds: [id] }),
-    });
+    ClearFramePerspectives.render($('#overview-map'), data.perspective_map);
     perspectiveState = 'ready'; perspectiveError = '';
   } catch (_error){
     perspectiveState = 'error'; perspectiveError = 'This map could not be displayed. Try generating it again. Your other results are still available.';
@@ -500,15 +652,14 @@ function renderPerspectiveMap(data){
   updatePerspectiveControls();
 }
 
-async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate = false, questionIds } = {}){
+async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate = false } = {}){
   const data = latestResults;
   if (!data?.summary || perspectiveState === 'generating') return;
   const previous = data.perspective_map;
-  if (previous?.version === 3 && !regenerate && !questionIds){ renderPerspectiveMap(data); return; }
-  if (previous?.version !== 3 && questionIds) return;
+  if (previous?.version === 3 && !regenerate){ renderPerspectiveMap(data); return; }
   if (!apiKey){
-    perspectiveState = 'error'; perspectiveError = 'Enter your OpenAI key to generate map conversations.';
-    updatePerspectiveControls(); keyEl.focus(); return;
+    perspectiveState = 'error'; perspectiveError = 'Enter your OpenAI key to generate the map conversation.';
+    updatePerspectiveControls(); focusApiKey(); return;
   }
   const controller = new AbortController();
   perspectiveController = controller;
@@ -523,7 +674,7 @@ async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate 
   try {
     const response = await fetch('/perspectives', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ results, api_key: apiKey, question_ids: questionIds }), signal: controller.signal,
+      body: JSON.stringify({ results, api_key: apiKey }), signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));
     if (latestResults !== data || version !== perspectiveVersion) return;
@@ -532,24 +683,15 @@ async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate 
       perspectiveState = 'error';
       perspectiveError = oldMapResponse || response.status === 404 ?
         'The ClearFrame server is running an older version. Restart app.py, then try again.' :
-        payload.error || 'Could not generate map conversations. Try again.';
+        payload.error || 'Could not generate the map conversation. Try again.';
       updatePerspectiveControls(); return;
     }
     const view = ClearFramePerspectives.validateConversationMap(payload.perspective_map);
-    if (questionIds){
-      const replacements = new Map(view.questions.map(question => [question.id, question]));
-      view.questions = previous.questions.map(question => replacements.get(question.id) || question);
-      ClearFramePerspectives.validateConversationMap(view);
-    } else if (previous && !view.questions.some(question => question.turns.length)){
-      perspectiveState = 'error';
-      perspectiveError = 'Could not generate map conversations. Check your OpenAI key and account, then try again.';
-      updatePerspectiveControls(); return;
-    }
     data.perspective_map = view;
     renderPerspectiveMap(data);
   } catch (_error){
     if (controller.signal.aborted || latestResults !== data || version !== perspectiveVersion) return;
-    perspectiveState = 'error'; perspectiveError = 'Could not generate map conversations. Check your connection and OpenAI key, then try again.';
+    perspectiveState = 'error'; perspectiveError = 'Could not generate the map conversation. Check your connection and OpenAI key, then try again.';
     updatePerspectiveControls();
   } finally {
     if (perspectiveController === controller) perspectiveController = null;
@@ -592,7 +734,7 @@ async function generateMemes({ apiKey = keyEl.value.trim(), regenerate = false }
   if (data.meme_view && !regenerate){ await renderMemeCards(data); return; }
   if (!apiKey){
     memeState = 'error'; memeError = 'Enter your OpenAI key on the left, then choose Try again to make memes.';
-    updateMemeControls(); keyEl.focus(); return;
+    updateMemeControls(); focusApiKey(); return;
   }
   const controller = new AbortController();
   memeController = controller;
@@ -624,6 +766,8 @@ $('#regeneratePerspectives').onclick = () => { void generatePerspectiveMap({ reg
 resultsEl.addEventListener('click', event => {
   const tab = event.target.closest('[data-section-mode]');
   if (tab){ showSectionMode(tab.dataset.section, tab.dataset.sectionMode); return; }
+  const finding = event.target.closest('[data-finding-link]');
+  if (finding){ showSectionMode(finding.hash.slice(1), 'high'); return; }
   const link = event.target.closest('[data-high-section]');
   if (link){ event.preventDefault(); showSectionMode(link.dataset.highSection, 'high'); return; }
   if (event.target.closest('[data-generate-memes]')) void generateMemes({ regenerate: true });
@@ -684,16 +828,31 @@ function parseResultsFile(text){
   const content = rawRun ? data.synthesis : data;
   if (!isObject(content) || !['summary', 'categories', 'stop_reason', 'analysis_articles'].some(key => Object.hasOwn(content, key))) invalid();
   const categoryData = content.categories ?? [];
+  const pairs = rawRun ? readList(data.pair_analyses) : [];
+  const pairsByUrl = new Map();
+  pairs.forEach(pair => {
+    if (!isObject(pair)) invalid();
+    const url = pair.article_reference?.url;
+    if (typeof url === 'string' && url.trim()) pairsByUrl.set(url.trim(), pair.category_answers);
+  });
   let entries;
   if (Array.isArray(categoryData)) entries = categoryData.map(category => ['', category]);
   else if (isObject(categoryData)) entries = Object.entries(categoryData);
   else invalid();
   const categories = entries.map(([key, category]) => {
     if (!isObject(category) || typeof category.paragraph !== 'string') invalid();
+    const categoryKey = readText(category.key ?? key);
+    const sentences = readSentenceMetadata(category.paragraph, category.sentences);
     return {
-      key: readText(category.key ?? key), label: readText(category.label),
+      key: categoryKey, label: readText(category.label),
       paragraph: category.paragraph,
-      supporting_articles: readList(category.supporting_articles).map(readArticle),
+      ...(sentences ? { sentences } : {}),
+      supporting_articles: readList(category.supporting_articles).map(article => {
+        const reference = readArticle(article);
+        const coverage = article.coverage ?? pairsByUrl.get(reference.url.trim())?.[categoryKey]?.comparison_article?.analysis;
+        if (typeof coverage === 'string' && coverage.trim()) reference.coverage = coverage.trim();
+        return reference;
+      }),
     };
   });
   let articles = readList(content.analysis_articles).map(readArticle);
@@ -709,8 +868,7 @@ function parseResultsFile(text){
       }));
     }
     const seen = new Set(articles.map(article => article.url));
-    readList(data.pair_analyses).forEach(pair => {
-      if (!isObject(pair)) invalid();
+    pairs.forEach(pair => {
       if (pair.article_reference == null) return;
       const article = readArticle(pair.article_reference);
       const identity = article.url || [article.title, article.outlet].filter(Boolean).join('|');
@@ -725,6 +883,8 @@ function parseResultsFile(text){
     summary_supporting_articles: readList(content.summary_supporting_articles).map(readArticle),
     analysis_articles: articles,
   };
+  const summarySentences = readSentenceMetadata(normalized.summary, content.summary_sentences);
+  if (summarySentences) normalized.summary_sentences = summarySentences;
   // Preserve optional meme data; the catalog validator checks it before rendering.
   if (Object.hasOwn(data, 'meme_view')) normalized.meme_view = data.meme_view;
   if (Object.hasOwn(data, 'perspective_map')) normalized.perspective_map = data.perspective_map;
@@ -752,7 +912,10 @@ async function importResultsFile(file){
     const data = parseResultsFile(text);
     renderResults(data);
     showTab('results');
-    importStatus.textContent = 'Opened ' + file.name + '. These results are only loaded in this page.';
+    importStatus.textContent = 'Opened ' + file.name + '.';
+    importStatus.hidden = true;
+    setStatus('ok', importStatus.textContent);
+    $('#tabResults').focus();
   } catch (err) {
     if (generation !== runGeneration || running) return;
     importStatus.dataset.state = 'error';
@@ -767,10 +930,9 @@ resultsFileInput.addEventListener('change', () => importResultsFile(resultsFileI
 function renderAnalysis(data){
   const analysis = data.llm_analysis || {};
   const pairs = analysis.pair_extractions || [];
-  $("#analysisCount").textContent = pairs.length ? "(" + pairs.length + ")" : "";
+  $("#analysisCount").textContent = pairs.length ? String(pairs.length) : "";
 
-  let html = '<div class="view-heading"><p class="eyebrow">Behind the comparison</p><h1>A closer look</h1>' +
-    '<p>The notes behind your results.</p></div>';
+  let html = '<div class="view-heading"><h1>Analysis details</h1></div>';
   html += analysisSection("Source Article Extraction", renderJsonBlock(analysis.source_extraction || {}));
   html += analysisSection("Pair Extractions", renderPairs(pairs));
   html += analysisSection("Final Synthesis", renderJsonBlock(analysis.category_synthesis || {}));
@@ -903,6 +1065,7 @@ $("#form").addEventListener("submit", async e => {
   // A new run takes precedence over a file still being read.
   runGeneration += 1;
   globalThis.ClearFrameComic?.clear();
+  clearTextMaps();
   if (perspectiveController) perspectiveController.abort();
   perspectiveController = null; perspectiveVersion += 1;
   perspectiveState = 'idle'; perspectiveError = '';
@@ -920,6 +1083,8 @@ $("#form").addEventListener("submit", async e => {
 
   consoleEl.innerHTML = ""; resultsEl.innerHTML = ""; analysisEl.innerHTML = ""; rawLog = "";
   latestResults = null;
+  showReader();
+  $("#resultsTools").hidden = true;
   saveResultsBtn.disabled = true;
   $("#regenerateMemes").hidden = true;
   $('#regeneratePerspectives').hidden = true;
@@ -931,6 +1096,7 @@ $("#form").addEventListener("submit", async e => {
   $("#resCount").textContent = "";
   $("#analysisCount").textContent = "";
   showTab("console");
+  $("#tabConsole").focus();
   running = true; goBtn.disabled = true;
   resultsFileInput.disabled = true;
   setStatus("run", "Comparing articles. Follow along in Progress.");

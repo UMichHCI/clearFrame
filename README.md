@@ -84,25 +84,30 @@ click **Compare articles**.
   **Low fidelity** tabs. High fidelity shows the full explanation and references;
   low fidelity shows that section's meme and one short sentence. You can mix the
   two views across sections. Switching tabs makes no model calls.
+  The overall summary and each finding in **Text** show a map of source locations.
+  New comparisons store the articles behind specific phrases in each sentence.
+  An underlined phrase uses the same colors as its source countries on the map.
+  Select it to highlight those countries, or select a marker to highlight related
+  sentences and source links. Older saved reports still show their source maps and
+  links when sentence-level source metadata is unavailable.
   In the summary's **Comic** tab, choose **Generate comic** to turn the comparison
   into a multi-page stick-figure story. One OpenAI request writes the storyboard
   from the overview and findings. The app draws the panels, captions, and speech
   bubbles. **Save results** includes the comic so it can reopen without another
   model call.
-  The **Map** tab shows a large world map. Pick a question to start a short
-  conversation based on the articles. Use **Previous** and **Next** to step
-  through it. The speech bubble moves to the country speaking, and the matching
-  turn is marked in the transcript below the map. You can also choose a country
-  marker, a line between countries, or a turn in the transcript to jump to it.
-  Green lines show agreement. Dashed brown lines show disagreement. The map uses
+  The **Map** tab opens one conversation about the whole comparison. After the
+  analysis finishes, one model request receives the summary, every finding, and
+  the article evidence together. The model chooses how the discussion unfolds,
+  who speaks, and how often each speaker returns.
+  Use **Previous** and **Next** to follow the conversation. The speech bubble
+  moves to the speaker's country and the matching turn is marked in the transcript.
+  Select a country marker, a line between countries, or a transcript turn to jump
+  to that part of the exchange. Green lines show agreement and dashed brown lines
+  show disagreement. The transcript links to the supporting articles. The map uses
   locally bundled [Natural Earth](https://www.naturalearthdata.com/) geography.
-  The original article opens and closes each conversation. Each country speaks in
-  first person and answers an earlier point. The transcript links to sources.
-  After a comparison finishes, the app asks `gpt-6.1-sol` to write each conversation
-  in simple words. The questions run in parallel with one request each. You can
-  retry questions that fail. Switching questions uses the saved transcripts.
-  **Save results** includes the conversations for offline reopening. Older results
-  can show their map and offer **Generate conversations**.
+  **Save results** keeps the conversation available offline. Older saved transcripts
+  can still be opened. **Regenerate conversation** writes one new discussion from
+  the saved analysis.
   New web
   comparisons generate captions in the background after the
   full results appear. The model receives analysis text and descriptions of the

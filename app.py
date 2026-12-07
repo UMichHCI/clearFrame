@@ -106,7 +106,16 @@ def _summarize_result(result: dict) -> dict:
         "categories": [],
         "analysis_articles": _analysis_articles(result),
     }
+    if "summary_sentences" in synthesis:
+        out["summary_sentences"] = synthesis["summary_sentences"]
 
+    analysis = _summarize_llm_analysis(result)
+    pairs_by_url = {
+        reference["url"].strip(): pair["category_answers"]
+        for pair in analysis["pair_extractions"]
+        if isinstance(reference := pair["article_reference"], dict)
+        and isinstance(reference.get("url"), str) and reference["url"].strip()
+    }
     categories = synthesis.get("categories") or {}
     if isinstance(categories, dict):
         for key, item in categories.items():
@@ -116,10 +125,24 @@ def _summarize_result(result: dict) -> dict:
                 "key": key,
                 "label": CATEGORY_PLAIN_LABELS.get(key, key.replace("_", " ")),
                 "paragraph": str(item.get("paragraph", "") or ""),
-                "supporting_articles": item.get("supporting_articles", []) or [],
+                **({"sentences": item["sentences"]} if "sentences" in item else {}),
+                "supporting_articles": [
+                    _with_article_coverage(article, key, pairs_by_url)
+                    for article in item.get("supporting_articles", []) or []
+                ],
             })
-    out["llm_analysis"] = _summarize_llm_analysis(result)
+    out["llm_analysis"] = analysis
     return out
+
+
+def _with_article_coverage(article: dict, category: str, pairs_by_url: dict) -> dict:
+    url = article.get("url")
+    answers = pairs_by_url.get(url.strip(), {}) if isinstance(url, str) else {}
+    comparison = answers.get(category, {}).get("comparison_article")
+    coverage = comparison.get("analysis") if isinstance(comparison, dict) else None
+    if isinstance(coverage, str) and coverage.strip():
+        return {**article, "coverage": coverage.strip()}
+    return article
 
 
 def _analysis_articles(result: dict) -> list[dict]:
@@ -458,19 +481,19 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_perspectives(self, body):
         api_key = body.get("api_key")
         if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to generate map conversations."}, 400)
+            self._send_json({"error": "Enter your OpenAI key to generate the map conversation."}, 400)
             return
         try:
             with OpenAI(api_key=api_key.strip(), timeout=90, max_retries=0) as client:
-                perspective_map = generate_perspective_map(body.get("results"), client, body.get("question_ids"))
+                perspective_map = generate_perspective_map(body.get("results"), client)
         except ConversationInputError as error:
             self._send_json({"error": str(error)}, 400)
             return
         except (AttributeError, KeyError, TypeError):
-            self._send_json({"error": "These results do not contain readable article information for map conversations."}, 400)
+            self._send_json({"error": "These results do not contain readable article information for the map conversation."}, 400)
             return
         except Exception:
-            self._send_json({"error": "Could not generate map conversations. Check your connection and OpenAI key, then try again."}, 502)
+            self._send_json({"error": "Could not generate the map conversation. Check your connection and OpenAI key, then try again."}, 502)
             return
         self._send_json({"perspective_map": perspective_map})
 

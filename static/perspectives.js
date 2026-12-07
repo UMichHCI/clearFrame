@@ -48,12 +48,11 @@ globalThis.ClearFramePerspectives = (() => {
     return map;
   }
 
-  function render(container, map, { onRetry, articles = [] } = {}){
+  function render(container, map, { articles = [] } = {}){
     const isConversation = map?.version === 3;
     if (isConversation) validateConversationMap(map);
     else if (map && !Array.isArray(map.perspectives)) throw new Error('Invalid saved map');
 
-    const previousFocus = document.activeElement?.id === 'retryMapQuestion';
     if (container !== activeContainer) activeQuestion = null;
     dispose(); container.replaceChildren(); activeContainer = container;
     const references = new Map((map?.article_references || []).map(article => [article.id, article]));
@@ -103,8 +102,6 @@ globalThis.ClearFramePerspectives = (() => {
       return;
     }
 
-    const questionPicker = element('div', 'map-question-picker');
-    questionPicker.setAttribute('role', 'group'); questionPicker.setAttribute('aria-label', 'Conversation questions');
     const stage = element('div', 'map-conversation-stage');
     stage.id = 'map-conversation-stage';
     const playback = element('div', 'map-playback');
@@ -117,7 +114,7 @@ globalThis.ClearFramePerspectives = (() => {
     const announcement = element('span', 'map-step-announcement');
     announcement.setAttribute('role', 'status');
     playback.append(previous, counter, next, announcement);
-    wrapper.append(questionPicker, playback, world, stage);
+    wrapper.append(playback, world, stage);
     const perspectives = map.speakers.map(speaker => ({ ...speaker, label: speaker.country || 'Source article' }));
     let step = () => {};
     let selectTurn = () => {};
@@ -129,21 +126,29 @@ globalThis.ClearFramePerspectives = (() => {
       onCountrySelect: id => selectTurn(currentTurns.findIndex(turn => turn.speaker_id === id)),
       onConnectionSelect: turnIndex => selectTurn(turnIndex),
     });
-    const buttons = map.questions.map(question => {
-      const button = element('button', 'map-question', question.question);
-      button.type = 'button'; button.setAttribute('aria-controls', stage.id);
-      button.addEventListener('click', () => showQuestion(question));
-      questionPicker.append(button);
-      return button;
-    });
+    // Older saved results can contain several question-specific transcripts.
+    const buttons = [];
+    if (map.questions.length > 1){
+      const picker = element('div', 'map-question-picker');
+      picker.setAttribute('role', 'group');
+      picker.setAttribute('aria-label', 'Saved conversation questions');
+      for (const question of map.questions){
+        const button = element('button', 'map-question', question.question);
+        button.type = 'button'; button.setAttribute('aria-controls', stage.id);
+        button.addEventListener('click', () => showQuestion(question));
+        picker.append(button);
+        buttons.push(button);
+      }
+      wrapper.prepend(picker);
+    }
 
     function showQuestion(question){
-      activeQuestion = question?.id || null;
+      activeQuestion = question.id;
       buttons.forEach((button, index) => {
         button.setAttribute('aria-pressed', String(map.questions[index] === question));
       });
       stage.replaceChildren();
-      currentTurns = question?.turns || [];
+      currentTurns = question.turns;
       playback.hidden = !currentTurns.length;
       announcement.textContent = '';
       step = () => {};
@@ -151,17 +156,8 @@ globalThis.ClearFramePerspectives = (() => {
       if (!currentTurns.length){
         worldView?.setConnections([]);
         worldView?.showTurn(null);
-      }
-      if (!question){
-        return;
-      }
-      if (!currentTurns.length){
-        const message = element('p', 'map-conversation-note', 'We could not write this conversation. Try this question again.');
-        message.setAttribute('role', 'status');
-        const retry = element('button', 'generate-memes', 'Retry this question');
-        retry.id = 'retryMapQuestion'; retry.type = 'button';
-        retry.addEventListener('click', () => onRetry?.(question.id));
-        stage.append(message, retry);
+        stage.append(element('p', 'map-conversation-note',
+          'This saved question has no transcript. Choose Regenerate conversation to discuss all findings.'));
         return;
       }
 
@@ -240,11 +236,7 @@ globalThis.ClearFramePerspectives = (() => {
       selectTurn(0);
     }
 
-    const selected = map.questions.find(question => question.id === activeQuestion);
-    showQuestion(selected);
-    if (previousFocus && selected){
-      (document.getElementById('retryMapQuestion') || buttons[map.questions.indexOf(selected)]).focus();
-    }
+    showQuestion(map.questions.find(question => question.id === activeQuestion) || map.questions[0]);
   }
 
   function clear(){
