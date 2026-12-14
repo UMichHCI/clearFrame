@@ -75,19 +75,25 @@ python app.py
 Then open **<http://localhost:8000>** in your browser, paste an article URL, and
 click **Compare articles**.
 
+- **Progress** appears above the results. Select any of the nine steps for more
+  information. Step 3 reports GDELT search retries, failures and empty searches.
+  The tracker folds up when the comparison finishes successfully. Expand it to
+  review the steps or choose **Copy activity log** for troubleshooting.
 - **Results** — the main reading view, with the source headline, comparison
   counts, overall summary, numbered findings, supporting sources, and articles
   grouped by country. Use **Open saved results** to choose `results.json` or a
   saved run from `debug_runs/`. The file is read on your device and fills only
-  Results; Progress and Details keep their current contents. No API key or
+  Results. Opening a file hides progress from the previous run. No API key or
   server storage is needed to open a file. Reloading the page clears the import.
   The sidebar starts a new comparison without leaving the website. Results update
   automatically when a run completes. Both <http://localhost:8000> and
   <http://localhost:8000/results> open the same integrated workspace.
-  The overall summary and each difference have independent **High fidelity** and
-  **Low fidelity** tabs. High fidelity shows the full explanation and references;
-  low fidelity shows that section's meme and one short sentence. You can mix the
-  two views across sections. Switching tabs makes no model calls.
+  **Text** opens in **Full text** with the summary and a list of collapsed findings.
+  Select a finding to read its explanation and references. **Quick impression**
+  shows the main contrast and why it matters in one or two sentences, followed
+  by the bold opening sentence of each finding. The same request produces both
+  summaries. **Memes** shows a gallery with a short
+  explanation under each image. Switching formats makes no model calls.
   The overall summary and each finding in **Text** show a map of source locations.
   New comparisons store the articles behind specific phrases in each sentence.
   An underlined phrase uses the same colors as its source countries on the map.
@@ -125,17 +131,15 @@ click **Compare articles**.
   Uploaded files without memes offer **Generate memes**, using the key in the
   sidebar. Opening a file stays local; making memes sends its summary text and
   supporting references to OpenAI and bills your account.
-  **Save results** downloads a JSON file with any generated captions included.
+  **Export → Save results** downloads JSON with generated captions and any
+  available analysis details, including extractions and synthesis.
   Reopening that file restores the saved views without another model call. Click a
-  meme to show that section's high fidelity explanation. Failed meme generation can be retried and
+  meme to read its full explanation in **Text**. Failed meme generation can be retried and
   leaves the full report available. **Regenerate memes** makes a fresh set for
   existing results using your OpenAI account; older saved cards still open.
   Use **Copy full text** to copy all full explanations with linked references for
-  Google Docs, or **Print / PDF** to print the versions currently selected for
-  each section without the app controls.
-- **Progress** — the full 9-stage activity log streams live during a comparison.
-- **Details** — inspect extractions and synthesis for runs completed in the
-  current browser session.
+  Google Docs, or **Print / PDF** to print the selected format without the app
+  controls. Printing **Text** includes collapsed findings.
 
 After each successful web run, the results are written to `results.json`,
 replacing the previous comparison. Each completed run also regenerates

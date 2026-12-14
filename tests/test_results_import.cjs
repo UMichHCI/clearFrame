@@ -41,11 +41,30 @@ const file = (data, name = 'results.json') => ({
   name, size: 100, text: async () => typeof data === 'string' ? data : JSON.stringify(data),
 });
 
-test('imports a results snapshot without storage or network access, changing only Results', async () => {
+test('Text switches between two levels and uses the annotated lead and saved takeaway', () => {
   const { context, node } = createPage();
-  node('#console').textContent = 'Existing progress';
-  node('#analysis').innerHTML = 'Existing details';
-  node('#analysisCount').textContent = '3';
+  const lead = 'The U.S. Navy is named.';
+  const sentences = [{ parts: [{ text: 'The U.S. ' }, { text: 'Navy is named.' }] }, { parts: [{ text: 'More detail.' }] }];
+  const data = context.parseResultsFile(JSON.stringify({
+    ...snapshot, quick_summary: 'Costs < benefits.',
+    categories: [{ ...snapshot.categories[0], paragraph: lead + ' More detail.', sentences }],
+  }));
+  context.renderResults(data);
+  const html = node('#results').innerHTML;
+  assert.match(html, /min="0" max="1" step="1" value="1"/);
+  assert.match(html, /class="quick-only">Costs &lt; benefits\.<\/p>/);
+  assert.ok(html.includes('<p class="quick-only finding-body"><strong>' + lead + '</strong></p>'));
+  const states = [];
+  node('#comparison-report').classList.toggle = (name, enabled) => states.push([name, enabled]);
+  context.setTextDetail('0');
+  context.setTextDetail('1');
+  assert.deepEqual(states, [['report--quick', true], ['report--quick', false]]);
+  assert.equal(context.exportResults(data).quick_summary, 'Costs < benefits.');
+});
+
+test('imports a results snapshot without storage or network access, changing only Results', async () => {
+  const { context, node, evaluate } = createPage();
+  node('#progressTitle').textContent = 'Existing progress';
   node('#url').value = 'https://unchanged.example';
   node('#apiKey').value = 'unchanged-key';
   const withDetails = { ...snapshot, llm_analysis: { source_extraction: { secret: 'Not imported' } } };
@@ -53,9 +72,10 @@ test('imports a results snapshot without storage or network access, changing onl
   assert.match(node('#results').innerHTML, /A comparison summary/);
   assert.equal(node('#copyResults').disabled, false);
   assert.equal(node('#printResults').disabled, false);
-  assert.equal(node('#console').textContent, 'Existing progress');
-  assert.equal(node('#analysis').innerHTML, 'Existing details');
-  assert.equal(node('#analysisCount').textContent, '3');
+  assert.equal(node('#progressTitle').textContent, 'Existing progress');
+  assert.equal(node('#progress').hidden, true);
+  assert.doesNotMatch(node('#results').innerHTML, /Not imported/);
+  assert.deepEqual(JSON.parse(evaluate('JSON.stringify(exportResults(latestResults).llm_analysis)')), withDetails.llm_analysis);
   assert.equal(node('#url').value, 'https://unchanged.example');
   assert.equal(node('#apiKey').value, 'unchanged-key');
   assert.equal(node('#importStatus').dataset.state, '');
@@ -244,14 +264,18 @@ test('saved meme cards reopen without an LLM call and leave the full explanation
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(evaluate('memeState'), 'ready');
   assert.match(node('#overview-meme').innerHTML, /data:image\/png/);
-  assert.match(node('#finding-1-meme').innerHTML, /The article gives one explanation/);
-  assert.equal(evaluate('sectionModes.get("overview")'), 'high');
-  context.showSectionMode('overview', 'low');
+  assert.match(node('#finding-1-meme').innerHTML, /data:image/);
+  assert.match(node('#finding-1-meme').innerHTML, /<figcaption>The article gives one explanation/);
+  assert.match(node('#results').innerHTML, /aria-expanded="false" aria-controls="finding-1-body"/);
+  assert.match(node('#results').innerHTML, /id="finding-1-body" hidden/);
+  assert.doesNotMatch(node('#results').innerHTML, /finding-1-tab-/);
+  assert.equal(evaluate('reportMode'), 'high');
+  context.showSectionMode('low');
   assert.equal(node('#overview-high').hidden, true);
   assert.equal(node('#overview-low').hidden, false);
-  assert.equal(evaluate('sectionModes.get("finding-1")'), 'high');
+  assert.equal(node('#report-sections').hidden, true);
   assert.equal(node('#printResults').disabled, false);
-  context.showSectionMode('overview', 'high');
+  context.showSectionMode('high');
   assert.match(node('#results').innerHTML, /A comparison summary/);
   assert.equal(evaluate('JSON.stringify(latestResults.meme_view.items).includes("data:image")'), false);
 });
@@ -296,7 +320,7 @@ test('invalid saved memes preserve the full results and allow a fresh generation
   assert.equal(node('#overview-generate-memes').disabled, false);
 });
 
-test('generation sends analysis text only and independent section tabs make no extra calls', async () => {
+test('generation sends analysis text only and switching report formats makes no extra calls', async () => {
   const calls = [];
   const { context, node } = createPage({ fetch: async (url, options) => {
     calls.push({ url, body: JSON.parse(options.body) });
@@ -312,9 +336,9 @@ test('generation sends analysis text only and independent section tabs make no e
   assert.equal(calls[0].body.results.llm_analysis, undefined);
   assert.equal(calls[0].body.results.analysis_articles, undefined);
   assert.doesNotMatch(JSON.stringify(calls[0].body), /data:image|\.jpg|raw details/);
-  context.showSectionMode('overview', 'low'); context.showSectionMode('finding-1', 'low'); context.showSectionMode('overview', 'high');
+  context.showSectionMode('low'); context.showSectionMode('high');
   assert.equal(node('#overview-high').hidden, false);
-  assert.equal(node('#finding-1-low').hidden, false);
+  assert.equal(node('#report-sections').hidden, false);
   await context.generateMemes({ apiKey: 'visitor-key' });
   assert.equal(calls.length, 1);
   assert.equal(node('#overview-generate-memes').disabled, false);
@@ -374,34 +398,30 @@ test('the Map tab mounts a map before generation and hides the report sections',
   };
   await context.importResultsFile(file(snapshot));
   assert.equal(mounts.length, 0);
-  context.showSectionMode('overview', 'middle');
+  context.showSectionMode('middle');
   assert.equal(mounts[0].map, null);
   assert.equal(mounts[0].articles[0].role, 'source');
   assert.equal(node('#report-sections').hidden, true);
-  context.showSectionMode('overview', 'high');
+  context.showSectionMode('high');
   assert.equal(node('#report-sections').hidden, false);
-  context.showSectionMode('overview', 'middle');
+  context.showSectionMode('middle');
   assert.equal(mounts.length, 1);
 });
 
-test('section choices survive asynchronous meme loading and navigation between main views', async () => {
+test('report format survives asynchronous meme loading', async () => {
   let finish;
   const { context, node, evaluate } = createPage({ fetch: () => new Promise(resolve => { finish = resolve; }) });
   mockRenderer(context);
   await context.importResultsFile(file(snapshot));
-  context.showSectionMode('overview', 'low');
+  context.showSectionMode('low');
   const pending = context.generateMemes({ apiKey: 'key' });
-  context.showSectionMode('finding-1', 'low');
-  context.showSectionMode('overview', 'high');
-  context.showTab('console');
+  context.showSectionMode('high');
   finish({ ok: true, json: async () => ({ meme_view: memeView() }) });
   await pending;
-  context.showTab('results');
-  assert.equal(evaluate('sectionModes.get("overview")'), 'high');
-  assert.equal(evaluate('sectionModes.get("finding-1")'), 'low');
+  assert.equal(evaluate('reportMode'), 'high');
   assert.equal(node('#overview-high').hidden, false);
-  assert.equal(node('#finding-1-low').hidden, false);
-  assert.equal(node('#finding-1-meme-controls').hidden, true);
+  assert.equal(node('#report-sections').hidden, false);
+  assert.equal(node('#overview-meme-controls').hidden, true);
   assert.equal(node('#printResults').disabled, false);
 });
 
@@ -420,4 +440,52 @@ test('a completed SSE run releases its reader without waiting for the connection
   assert.equal(readCount, 1);
   assert.equal(cancelled, true);
   assert.equal(released, true);
+});
+
+test('progress translates pipeline markers and keeps diagnostics out of the view', () => {
+  const { context, node } = createPage();
+  context.startProgress();
+  context.appendLine('[3/9] Searching GDELT');
+  context.appendLine('[DEBUG] diagnostic');
+  assert.equal(node('#progressTitle').textContent, 'Find related coverage');
+  assert.doesNotMatch(node('#progressSteps').innerHTML, /DEBUG/);
+  assert.equal(node('#progressSteps').innerHTML.match(/<details /g).length, 9);
+  assert.match(node('#progressSteps').innerHTML, /Search GDELT/);
+  context.appendLine('      Metadata deduplication kept 4/5 candidate(s).');
+  assert.equal(node('#progressTitle').textContent, 'Read the other articles');
+  assert.match(node('#stepUpdate-4').textContent, /4 distinct links from 5/);
+  context.handleMsg({ type: 'result', data: snapshot });
+  assert.equal(node('#progressTitle').textContent, 'Comparison complete');
+  assert.equal(node('#progress').open, false);
+  for (let n = 1; n <= 9; n++) assert.equal(node('#step-' + n).className, 'complete');
+});
+
+test('GDELT retries can recover and a failed search stays visible at step 3', () => {
+  const { context, node } = createPage();
+  context.startProgress();
+  context.appendLine('[3/9] Searching GDELT');
+  context.appendLine('[DEBUG] GDELT request failed (ReadTimeout) on attempt 1.');
+  context.appendLine('[DEBUG] Waiting 5s before retry...');
+  assert.match(node('#stepStatus-3').textContent, /timed out.*Retrying/);
+  context.appendLine('[DEBUG] GDELT HTTP status: 429 (attempt 2)');
+  assert.match(node('#stepStatus-3').textContent, /limited/);
+  context.appendLine('GDELT returned 12 articles.');
+  assert.equal(node('#stepStatus-3').textContent, '');
+  assert.match(node('#stepUpdate-3').textContent, /12 matching articles/);
+  context.startProgress();
+  context.handleMsg({type: 'result', data: {stop_reason: 'GDELT search failed: GDELT returned HTTP 503.'}});
+  assert.equal(node('#progress').open, true);
+  assert.equal(node('#stepDetails-3').open, true);
+  assert.equal(node('#step-3').className, 'error');
+  assert.equal(node('#step-4').className, 'waiting');
+  assert.match(node('#stepUpdate-3').textContent, /503/);
+});
+
+test('no matching articles is distinct from a GDELT failure', () => {
+  const { context, node } = createPage();
+  context.startProgress();
+  context.appendLine('[3/9] Searching GDELT');
+  context.handleMsg({type: 'result', data: {stop_reason: 'No GDELT candidates matched the query.'}});
+  assert.equal(node('#step-3').className, 'stopped');
+  assert.equal(node('#stepStatus-3').textContent, 'No matches');
 });

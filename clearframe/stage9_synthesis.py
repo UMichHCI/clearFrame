@@ -63,6 +63,7 @@ def synthesize_category_paragraphs(pair_analyses: list[dict], base_text: str,
     return {
         "summary": overall.get("summary", ""),
         "summary_supporting_articles": overall.get("supporting_articles", []),
+        **({"quick_summary": overall["quick_summary"]} if overall.get("quick_summary") else {}),
         **({"summary_sentences": overall["sentences"]} if "sentences" in overall else {}),
         "categories": cleaned_categories,
         "category_decisions": decisions,
@@ -299,8 +300,15 @@ def _clean_overall_summary(value: dict, references: list[dict]) -> dict:
         return {"summary": "", "supporting_articles": []}
 
     summary, sentences, cited_articles = _clean_annotated_sentences(value.get("sentences"), references, summary=True)
+    quick = value.get("quick_summary")
+    extra = {}
+    if isinstance(quick, str) and quick.strip():
+        quick = re.sub(r"\s*\[\d+\]", "", _reader_text(quick))
+        quick = " ".join(_replace_outlets_with_countries(quick, references).split())
+        if quick and len(quick.split()) <= 50:
+            extra["quick_summary"] = quick
     if sentences:
-        return {"summary": summary, "supporting_articles": cited_articles, "sentences": sentences}
+        return {"summary": summary, "supporting_articles": cited_articles, "sentences": sentences, **extra}
 
     summary = _reader_text(str(value.get("summary", "")).strip())
     if not summary:
@@ -311,6 +319,7 @@ def _clean_overall_summary(value: dict, references: list[dict]) -> dict:
     return {
         "summary": _replace_outlets_with_countries(summary, references),
         "supporting_articles": [],
+        **extra,
     }
 
 

@@ -172,7 +172,7 @@ class CategorySynthesisTests(unittest.TestCase):
 
         with patch("clearframe.stage9_synthesis.api_chat", side_effect=[
             json.dumps({"include": True, "sentences": sentences, "supporting_source_ids": [2, 3, 100]}),
-            json.dumps({"sentences": sentences}),
+            json.dumps({"sentences": sentences, "quick_summary": "The source article stresses costs. [1]"}),
         ]) as mocked:
             result = synthesize_category_paragraphs(evidence, "Source text", object(), original)
 
@@ -191,6 +191,7 @@ class CategorySynthesisTests(unittest.TestCase):
         ]
         self.assertEqual(finding["sentences"], expected)
         self.assertEqual(result["summary_sentences"], expected)
+        self.assertEqual(result["quick_summary"], "Your article stresses costs.")
         self.assertEqual(finding["supporting_articles"], [oman, india])
         self.assertEqual(result["summary_supporting_articles"], [original, oman, india])
         self.assertEqual(mocked.call_count, 2)

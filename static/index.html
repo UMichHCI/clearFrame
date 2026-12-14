@@ -38,12 +38,18 @@
     </div>
   </section>
   <div id="reader" hidden>
-    <nav class="view-nav" aria-label="Workspace views">
-      <div class="tabs" role="tablist" aria-label="Comparison views">
-        <button id="tabResults" class="active" role="tab" aria-selected="true" aria-controls="results">Results<span class="count" id="resCount"></span></button>
-        <button id="tabConsole" role="tab" aria-selected="false" aria-controls="consoleView" tabindex="-1">Progress</button>
-        <button id="tabAnalysis" role="tab" aria-selected="false" aria-controls="analysis" tabindex="-1">Details<span class="count" id="analysisCount"></span></button>
-      </div>
+    <details id="progress" class="progress-card" hidden>
+      <summary id="progressSummary">
+        <span id="progressStatus" role="status" aria-atomic="true">
+          <span class="eyebrow">Comparison progress</span>
+          <strong id="progressTitle"></strong>
+          <span id="progressNote"></span>
+        </span>
+      </summary>
+      <ol id="progressSteps"></ol>
+      <button id="copyLog" hidden>Copy activity log</button>
+    </details>
+    <div class="view-nav" id="resultsBar" hidden>
       <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText"></span></div>
       <div class="toolbar" id="resultsTools" hidden>
         <button id="regenerateMemes" hidden title="Makes a new set using your OpenAI account">Regenerate memes</button>
@@ -52,18 +58,13 @@
           <summary>Export</summary>
           <div class="export-list">
             <button id="copyResults" disabled title="Copies full explanations and linked sources">Copy full text</button>
-            <button id="saveResults" disabled>Save results</button>
+            <button id="saveResults" title="Download JSON with analysis details" disabled>Save results</button>
             <button id="printResults" disabled>Print / PDF</button>
           </div>
         </details>
       </div>
-    </nav>
-    <div id="results" role="tabpanel" aria-labelledby="tabResults" tabindex="0"></div>
-    <section id="consoleView" role="tabpanel" aria-labelledby="tabConsole" tabindex="0" style="display:none">
-      <div class="view-heading"><h1>Comparison progress</h1></div>
-      <div class="console-panel"><div class="toolbar" id="consoleTools"><button id="copyLog">Copy log</button><button id="clearLog">Clear</button></div><pre id="console" aria-label="Pipeline activity log"></pre></div>
-    </section>
-    <section id="analysis" role="tabpanel" aria-labelledby="tabAnalysis" tabindex="0" style="display:none"><div class="view-heading"><h1>Analysis details</h1></div><p class="empty">Notes appear here after you run a comparison on this page.</p></section>
+    </div>
+    <div id="results" role="region" aria-label="Results" tabindex="-1"></div>
   </div>
 </main>
 <script src="/static/memes.js"></script>

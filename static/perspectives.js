@@ -181,7 +181,7 @@ globalThis.ClearFramePerspectives = (() => {
         }
         const index = perspectives.findIndex(speaker => speaker.id === turn.speaker_id);
         const speaker = perspectives[index];
-        const item = element('li', 'map-turn');
+        const item = element('li', speaker.id === 'source' ? 'map-turn map-turn--source' : 'map-turn');
         item.style.setProperty('--perspective-hue', String((index * 137.508 + 24) % 360));
         const line = element('div', 'map-turn-heading');
         const label = speaker.id === 'source' && speaker.country ? 'Source article · ' + speaker.country : speaker.label;

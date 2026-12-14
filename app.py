@@ -108,6 +108,8 @@ def _summarize_result(result: dict) -> dict:
     }
     if "summary_sentences" in synthesis:
         out["summary_sentences"] = synthesis["summary_sentences"]
+    if synthesis.get("quick_summary"):
+        out["quick_summary"] = synthesis["quick_summary"]
 
     analysis = _summarize_llm_analysis(result)
     pairs_by_url = {

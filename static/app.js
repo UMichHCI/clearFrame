@@ -1,10 +1,5 @@
-﻿// ClearFrame front end â€” POSTs to the backend's /run endpoint and renders the
-// three views: live Console output, user-facing Results, and structured LLM
-// analysis. Each visitor supplies their own OpenAI key; it rides in the
-// POST body (not the URL) so it never lands in server logs or history.
-
-const $ = s => document.querySelector(s);
-const consoleEl = $("#console"), resultsEl = $("#results"), analysisEl = $("#analysis");
+﻿const $ = s => document.querySelector(s);
+const resultsEl = $("#results");
 const dot = $("#dot"), statusText = $("#statusText"), goBtn = $("#go");
 const keyEl = $("#apiKey"), rememberEl = $("#remember");
 const copyResultsBtn = $("#copyResults");
@@ -12,7 +7,8 @@ const printResultsBtn = $("#printResults");
 const resultsFileInput = $("#resultsFile");
 const importStatus = $("#importStatus");
 const saveResultsBtn = $("#saveResults");
-const sectionModes = new Map(), renderedMemes = new Map();
+let reportMode = "high";
+const renderedMemes = new Set();
 let memeState = 'idle', memeError = '', memeController = null, memeRenderVersion = 0;
 let perspectiveState = 'idle', perspectiveError = '', perspectiveController = null, perspectiveVersion = 0;
 const textMaps = [];
@@ -70,41 +66,7 @@ function focusApiKey(){
   keyEl.focus();
 }
 
-// Tabs
-function showTab(which){
-  const con = which === "console";
-  const res = which === "results";
-  const ana = which === "analysis";
-  [["#tabConsole", con], ["#tabResults", res], ["#tabAnalysis", ana]].forEach(([id, selected]) => {
-    $(id).classList.toggle("active", selected);
-    $(id).setAttribute("aria-selected", String(selected));
-    $(id).tabIndex = selected ? 0 : -1;
-  });
-  $("#consoleView").style.display = con ? "" : "none";
-  $("#resultsTools").style.display = res ? "" : "none";
-  resultsEl.style.display = res ? "" : "none";
-  analysisEl.style.display = ana ? "" : "none";
-}
-$("#tabConsole").onclick = () => showTab("console");
-$("#tabResults").onclick = () => showTab("results");
-$("#tabAnalysis").onclick = () => showTab("analysis");
-const viewTabs = [["#tabResults", "results"], ["#tabConsole", "console"], ["#tabAnalysis", "analysis"]];
-viewTabs.forEach(([id], index) => {
-  $(id).addEventListener("keydown", event => {
-    let next;
-    if (event.key === "ArrowRight") next = (index + 1) % viewTabs.length;
-    else if (event.key === "ArrowLeft") next = (index + viewTabs.length - 1) % viewTabs.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = viewTabs.length - 1;
-    else return;
-    event.preventDefault();
-    showTab(viewTabs[next][1]);
-    $(viewTabs[next][0]).focus();
-  });
-});
-
 function setStatus(cls, text){ dot.className = "dot " + cls; statusText.textContent = text; }
-$("#clearLog").onclick = () => { consoleEl.innerHTML = ""; rawLog = ""; };
 $("#copyLog").onclick = () => navigator.clipboard.writeText(rawLog);
 
 function referenceText(article){
@@ -259,28 +221,114 @@ printResultsBtn.onclick = () => {
   window.print();
 };
 
-// Colorize a terminal line by its recognizable prefixes/markers.
-function classify(line){
-  if (/^\s*\[\d\/9\]/.test(line)) return "stage";
-  if (/\[WARNING\]/.test(line)) return "warn";
-  if (/ERROR|Traceback|Exception|Error:/.test(line)) return "err";
-  if (/\[DEV\]/.test(line)) return "dev";
-  if (/\[DEBUG\]/.test(line)) return "debug";
-  if (/\[PASS\]/.test(line)) return "pass";
-  if (/\[drop\]/.test(line)) return "drop";
-  if (/^[\sâ”€=]+$/.test(line)) return "rule";
-  return "";
+const progressSteps = [
+  ['Read your article', 'Extract the headline, publication date and article text from the link you provided.'],
+  ['Identify the story', 'Identify the main event, countries involved and dates to use in the search.'],
+  ['Find related coverage', 'Search GDELT, a global news database, for reporting on the same event in the selected countries and date range.'],
+  ['Read the other articles', 'Open the matching links and collect the full text of articles we can read.'],
+  ['Remove duplicates', 'Compare article wording to avoid counting copies of the same story more than once.'],
+  ['Check relevance', 'Check whether each article covers the same event or just mentions similar names and places.'],
+  ['Choose a range of sources', 'Select coverage from different countries and outlets so that one publisher does not dominate.'],
+  ['Compare how the story is told', 'Compare each article with yours to see who gets attention, who is blamed and which explanations are missing.'],
+  ['Write the summary', 'Group the differences by topic and link each finding to the articles that support it.'],
+];
+let currentStep = 0;
+
+function startProgress(){
+  currentStep = 1;
+  $('#progress').hidden = false;
+  $('#progress').open = true;
+  // Keep these nodes in place as updates arrive so open steps and keyboard focus survive.
+  $('#progressSteps').innerHTML = progressSteps.map(([label, explanation], index) => {
+    const n = index + 1;
+    return '<li id="step-' + n + '"><details id="stepDetails-' + n + '">' +
+      '<summary><span class="step-marker" id="marker-' + n + '" aria-hidden="true"></span>' +
+      '<span>' + label + '<small id="stepStatus-' + n + '"></small></span></summary>' +
+      '<p>' + explanation + '</p><p class="step-update" id="stepUpdate-' + n + '"></p></details></li>';
+  }).join('');
+  renderProgress('running');
+}
+
+function renderProgress(state, note){
+  const complete = state === 'complete';
+  const active = state === 'running';
+  const stopped = state === 'stopped' || state === 'error';
+  $('#progressTitle').textContent = complete ? 'Comparison complete' : active ? progressSteps[currentStep - 1][0] :
+    state === 'stopped' ? 'Comparison stopped' : 'Comparison interrupted';
+  $('#progressNote').textContent = complete ? 'All ' + progressSteps.length + ' steps finished.' :
+    note || 'Step ' + currentStep + ' of ' + progressSteps.length + ' · Select a step for details.';
+  progressSteps.forEach((_, index) => {
+    const n = index + 1;
+    const done = complete || n < currentStep;
+    const current = !done && n === currentStep;
+    const step = $('#step-' + n);
+    step.className = done ? 'complete' : current ? state : 'waiting';
+    step.setAttribute('aria-current', current ? 'step' : 'false');
+    $('#marker-' + n).textContent = done ? '✓' : current && stopped ? '!' : n;
+    $('#stepStatus-' + n).textContent = current && stopped ? (state === 'error' ? 'Failed' : 'Stopped') : '';
+  });
+  if (complete) $('#progress').open = false;
+  if (stopped){
+    $('#progress').open = true;
+    $('#stepDetails-' + currentStep).open = true;
+  }
+}
+
+function gdeltFailure(reason){
+  if (/rate limit|HTTP 429/i.test(reason)) return 'GDELT is limiting requests. Please try again later.';
+  if (/JSON/i.test(reason)) return 'GDELT sent a response we could not read. Please try again later.';
+  if (/timeout|timed out/i.test(reason)) return 'GDELT took too long to respond. Please try again later.';
+  const status = reason.match(/HTTP (\d{3})/);
+  return 'The GDELT search failed' + (status ? ' (HTTP ' + status[1] + ')' : '') + '. Please try again later.';
+}
+
+function showGdeltFailure(reason){
+  currentStep = 3;
+  renderProgress('error', 'The search for related coverage failed.');
+  $('#stepStatus-3').textContent = 'GDELT search failed';
+  $('#stepUpdate-3').textContent = gdeltFailure(reason);
 }
 
 function appendLine(text){
   rawLog += text + "\n";
-  const span = document.createElement("span");
-  const cls = classify(text);
-  if (cls) span.className = cls;
-  span.textContent = text + "\n";
-  const atBottom = consoleEl.scrollHeight - consoleEl.scrollTop - consoleEl.clientHeight < 40;
-  consoleEl.appendChild(span);
-  if (atBottom) consoleEl.scrollTop = consoleEl.scrollHeight;
+  $('#copyLog').hidden = false;
+  const match = text.match(/^\s*\[([1-9])\/9\]/);
+  // Downloads start after metadata deduplication without a numbered line.
+  const step = match ? Number(match[1]) : /^\s*Metadata deduplication kept /.test(text) ? 4 : 0;
+  if (step > currentStep){
+    currentStep = step;
+    renderProgress('running');
+  }
+  if (currentStep === 3){
+    const failed = text.match(/GDELT request failed \((\w+)\) on attempt (\d+)/);
+    const limited = text.match(/GDELT HTTP status: 429 \(attempt (\d+)\)/);
+    const found = text.match(/GDELT returned (\d+) articles/);
+    if (failed || limited){
+      const cause = limited ? 'GDELT limited the request' : /timeout/i.test(failed[1]) ? 'GDELT timed out' : 'Could not reach GDELT';
+      const message = cause + ' on attempt ' + (limited ? limited[1] : failed[2]) + '.';
+      $('#stepStatus-3').textContent = message;
+      $('#stepUpdate-3').textContent = message;
+    } else if (/before retry/.test(text)){
+      $('#stepStatus-3').textContent += ' Retrying…';
+    } else if (found){
+      $('#stepStatus-3').textContent = found[1] === '0' ? 'No matches' : '';
+      $('#stepUpdate-3').textContent = 'GDELT found ' + found[1] + ' matching ' + (found[1] === '1' ? 'article.' : 'articles.');
+    } else if (/\[STOP\] GDELT search failed/.test(text)) showGdeltFailure(text);
+  }
+  const extracted = text.match(/^\s*Extracted (\d+) characters\./);
+  if (extracted) $('#stepUpdate-1').textContent = 'Read ' + Number(extracted[1]).toLocaleString() + ' characters from your article.';
+  const downloads = text.match(/^\s*Metadata deduplication kept (\d+)\/(\d+)/);
+  if (downloads) $('#stepUpdate-4').textContent = 'Checking ' + downloads[1] + ' distinct links from ' + downloads[2] + ' search results.';
+  const removed = text.match(/^\s*Removed (\d+) near-duplicate article/);
+  if (removed) $('#stepUpdate-5').textContent = 'Removed ' + removed[1] + (removed[1] === '1' ? ' near duplicate.' : ' near duplicates.');
+  const counts = text.match(/^\s*(\d+)\/(\d+) candidate\(s\) passed/);
+  if (counts) $('#stepUpdate-6').textContent = counts[1] + ' of ' + counts[2] + ' articles covered the same event.';
+  const selected = text.match(/^\s*Selected (\d+)\/(\d+) relevant article/);
+  if (selected) $('#stepUpdate-7').textContent = 'Selected ' + selected[1] + ' of ' + selected[2] + ' relevant articles.';
+  const compared = text.match(/^\s*\[9\/9\].*from (\d+) pair extraction/);
+  if (compared) $('#stepUpdate-8').textContent = 'Compared your article with ' + compared[1] + (compared[1] === '1' ? ' other article.' : ' other articles.');
+  const findings = text.match(/^\s*Produced (\d+) category paragraph/);
+  if (findings) $('#stepUpdate-9').textContent = 'Summarized ' + findings[1] + (findings[1] === '1' ? ' difference.' : ' differences.');
 }
 
 function articleLink(article){
@@ -306,11 +354,17 @@ function reportReferences(articles, mapCountries){
   return '<div class="references"><h4>Supporting articles</h4>' + reportArticles(articles, mapCountries) + '</div>';
 }
 
-function findingAsHtml(paragraph){
+function findingLead(paragraph, metadata){
   const text = String(paragraph || '');
+  const first = readSentenceMetadata(text, metadata)?.[0];
+  if (first) return first.parts.map(part => part.text).join('');
   const split = text.search(/(?<=[.!?])\s+(?=[A-Z])/);
-  if (split === -1) return '<strong>' + textAsHtml(text) + '</strong>';
-  return '<strong>' + textAsHtml(text.slice(0, split)) + '</strong>' + textAsHtml(text.slice(split));
+  return split === -1 ? text : text.slice(0, split);
+}
+
+function findingAsHtml(paragraph){
+  const lead = findingLead(paragraph);
+  return '<strong>' + textAsHtml(lead) + '</strong>' + textAsHtml((paragraph || '').slice(lead.length));
 }
 
 function countryButton(label, locations){
@@ -435,35 +489,37 @@ function mountTextMaps(){
   }
 }
 
-function sectionViewModes(id){
-  return id === 'overview' ? ['high', 'middle', 'comic', 'low'] : ['high', 'low'];
+function sectionViewModes(){
+  return latestResults?.summary ? ['high', 'middle', 'comic', 'low'] : ['high', 'low'];
 }
 
-function sectionViews(id, label, highContent){
-  sectionModes.set(id, 'high');
-  const middleTab = id === 'overview' ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Conversation</button>' : '';
-  const comicTab = id === 'overview' ? '<button id="overview-tab-comic" type="button" role="tab" aria-selected="false" aria-controls="overview-comic" tabindex="-1" data-section="overview" data-section-mode="comic">Comic</button>' : '';
-  const comicPanel = id === 'overview' ? '<div id="overview-comic" class="section-comic" role="tabpanel" aria-labelledby="overview-tab-comic" tabindex="0" hidden>' +
+function sectionViews(data, highContent){
+  const id = 'overview';
+  const gallery = ClearFrameMemes.itemIds(data).map(key =>
+    '<div id="' + key + '-meme" class="section-meme"></div>').join('');
+  const middleTab = data.summary ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Conversation</button>' : '';
+  const comicTab = data.summary ? '<button id="overview-tab-comic" type="button" role="tab" aria-selected="false" aria-controls="overview-comic" tabindex="-1" data-section="overview" data-section-mode="comic">Comic</button>' : '';
+  const comicPanel = data.summary ? '<div id="overview-comic" class="section-comic" role="tabpanel" aria-labelledby="overview-tab-comic" tabindex="0" hidden>' +
     '<div class="comic-controls"><p class="comic-note">Make a stick-figure story from this comparison. This sends the analysis to OpenAI in one request.</p>' +
     '<button type="button" class="generate-memes comic-generate">Generate comic</button>' +
     '<p class="comic-status" role="status"></p></div><div class="comic-output"></div></div>' : '';
-  const middlePanel = id === 'overview' ? '<div id="overview-middle" class="section-middle" role="tabpanel" aria-labelledby="overview-tab-middle" tabindex="0" hidden>' +
+  const middlePanel = data.summary ? '<div id="overview-middle" class="section-middle" role="tabpanel" aria-labelledby="overview-tab-middle" tabindex="0" hidden>' +
     '<div class="conversation-context"><h2>Context</h2><p id="conversationContext"></p></div>' +
     '<div id="perspectiveControls" class="meme-controls">' +
     '<p id="perspectiveStatus" class="meme-status" role="status" aria-live="polite"></p>' +
     '<p id="perspectivePrivacy" class="meme-privacy">OpenAI uses your account to write a conversation covering all findings.</p>' +
     '<button type="button" id="generatePerspectives" class="generate-memes" data-generate-perspectives>Generate conversation</button></div><div id="overview-map"></div></div>' : '';
-  return '<div class="section-tools"><div class="section-modes" role="tablist" aria-label="View for ' + escapeAttribute(label) + '">' +
+  return '<div class="section-tools"><div class="section-modes" role="tablist" aria-label="Report format">' +
     '<button id="' + id + '-tab-high" type="button" role="tab" aria-selected="true" aria-controls="' + id + '-high" data-section="' + id + '" data-section-mode="high">Text</button>' +
     middleTab + comicTab +
-    '<button id="' + id + '-tab-low" type="button" role="tab" aria-selected="false" aria-controls="' + id + '-low" tabindex="-1" data-section="' + id + '" data-section-mode="low">Meme</button></div>' +
-    '<div class="text-detail-control" id="' + id + '-detail"><span id="' + id + '-detail-quick">Quick impression</span>' +
-    '<input type="range" min="0" max="100" value="50" aria-label="Level of detail" aria-describedby="' + id + '-detail-quick ' + id + '-detail-full">' +
-    '<span id="' + id + '-detail-full">Full context</span></div></div>' +
+    '<button id="' + id + '-tab-low" type="button" role="tab" aria-selected="false" aria-controls="' + id + '-low" tabindex="-1" data-section="' + id + '" data-section-mode="low">Memes</button></div>' +
+    '<div class="text-detail-control" id="overview-detail"><button type="button" data-detail="0">Quick impression</button>' +
+    '<input id="text-detail" type="range" min="0" max="1" step="1" value="1" aria-label="Level of detail" aria-valuetext="Full text">' +
+    '<button type="button" data-detail="1">Full text</button></div></div>' +
     '<div id="' + id + '-high" class="section-high" role="tabpanel" aria-labelledby="' + id + '-tab-high" tabindex="0">' + highContent + '</div>' +
     middlePanel + comicPanel +
     '<div id="' + id + '-low" class="section-low" role="tabpanel" aria-labelledby="' + id + '-tab-low" tabindex="0" hidden>' +
-    '<div id="' + id + '-meme" class="section-meme"></div>' +
+    '<div class="meme-gallery">' + gallery + '</div>' +
     '<div id="' + id + '-meme-controls" class="meme-controls">' +
     '<p id="' + id + '-meme-status" class="meme-status" role="status" aria-live="polite"></p>' +
     '<p id="' + id + '-meme-privacy" class="meme-privacy">Making memes sends the summary text to OpenAI and uses your account. One request makes the short versions for all sections.</p>' +
@@ -481,9 +537,10 @@ function renderResults(data){
   memeController = null;
   memeRenderVersion += 1;
   memeState = 'idle'; memeError = '';
-  sectionModes.clear(); renderedMemes.clear();
+  reportMode = 'high'; renderedMemes.clear();
   latestResults = data;
   showReader();
+  $("#resultsBar").hidden = false;
   $("#resultsTools").hidden = false;
   saveResultsBtn.disabled = false;
   copyResultsBtn.disabled = false;
@@ -499,7 +556,6 @@ function renderResults(data){
   };
   const comparisons = articles.filter(article => article.role !== 'source');
   const countries = new Set(articles.map(article => article.source_country).filter(Boolean));
-  $("#resCount").textContent = cats.length ? String(cats.length) : '';
   let html = '<article class="report" id="comparison-report"><header class="report-heading"><div><p class="eyebrow">Your article</p>' +
     '<h1>' + (source ? articleLink(source) : 'Your article comparison') + '</h1>';
   if (source){
@@ -511,26 +567,21 @@ function renderResults(data){
     '<div><strong>' + countries.size + '</strong><span>countries</span></div>' +
     '<div><strong>' + cats.length + '</strong><span>differences</span></div></div></header>';
   if (data.stop_reason){
-    html += '<section class="stop-reason"><h2>Comparison stopped</h2><p>' + textAsHtml(data.stop_reason) + '</p></section>';
+    const reason = /^GDELT search failed/i.test(data.stop_reason) ? gdeltFailure(data.stop_reason) : data.stop_reason;
+    html += '<section class="stop-reason"><h2>Comparison stopped</h2><p>' + textAsHtml(reason) + '</p></section>';
   }
-  if (data.summary){
+  if (data.summary || cats.length){
     const refs = data.summary_supporting_articles || [];
-    // Current summaries draw on findings and may omit their own citations.
     const support = refs.length ? refs : cats.flatMap(category => (category.supporting_articles || [])
       .map(({ citation_id, coverage, ...article }) => article));
+    const summary = data.summary ? mappedReportText('overview', data.summary, support, byUrl, colorFor,
+      { citations: refs, metadata: data.summary_sentences }) : '';
     html += '<section class="overview" id="overview" aria-labelledby="overviewHeading"><h2 id="overviewHeading">What we found</h2>' +
-      sectionViews('overview', 'What we found', mappedReportText('overview', data.summary, support, byUrl, colorFor,
-        { citations: refs, metadata: data.summary_sentences })) + '</section>';
+      sectionViews(data, data.quick_summary ?
+        '<p class="quick-only">' + textAsHtml(data.quick_summary) + '</p><div class="full-only">' + summary + '</div>' :
+        summary) + '</section>';
   }
   html += '<div id="report-sections">';
-  if (cats.length){
-    html += '<nav class="report-contents" aria-label="Findings in this comparison"><h2>In this comparison</h2><ol>';
-    cats.forEach((category, index) => {
-      html += '<li><a href="#finding-' + (index + 1) + '" data-finding-link><span class="index">' + String(index + 1).padStart(2, '0') +
-        '</span>' + escapeHtml(categoryTitle(category)) + '</a></li>';
-    });
-    html += '</ol></nav>';
-  }
   html += '<section class="findings" aria-labelledby="findingsHeading"><h2 id="findingsHeading">How the articles differ</h2>';
   if (!cats.length){
     html += '<p class="empty">' + (data.stop_reason ? 'There are no results for this comparison.' :
@@ -541,12 +592,14 @@ function renderResults(data){
     const id = 'finding-' + number;
     const description = CATEGORY_DESCRIPTIONS[category.key];
     const refs = category.supporting_articles || [];
+    const title = '<span class="finding-number">' + String(number).padStart(2, '0') + '</span>' + escapeHtml(categoryTitle(category));
     html += '<section class="finding" id="' + id + '" aria-labelledby="findingHeading-' + number + '">' +
-      '<div class="finding-heading"><span class="finding-number">' + String(number).padStart(2, '0') + '</span>' +
-      '<h3 id="findingHeading-' + number + '">' + escapeHtml(categoryTitle(category)) + '</h3></div>' +
-      sectionViews(id, categoryTitle(category),
+      '<h3 id="findingHeading-' + number + '"><span class="quick-only finding-title">' + title + '</span>' +
+      '<button type="button" class="finding-heading full-only" aria-expanded="false" aria-controls="' + id + '-body">' + title + '</button></h3>' +
+      '<p class="quick-only finding-body"><strong>' + textAsHtml(findingLead(category.paragraph, category.sentences)) + '</strong></p>' +
+      '<div class="finding-content" id="' + id + '-body" hidden>' +
       (description ? '<p class="finding-description">' + escapeHtml(description) + '</p>' : '') +
-      mappedReportText(id, category.paragraph, refs, byUrl, colorFor, { finding: true, metadata: category.sentences })) + '</section>';
+      mappedReportText(id, category.paragraph, refs, byUrl, colorFor, { finding: true, metadata: category.sentences }) + '</div></section>';
   });
   html += '</section>';
   if (comparisons.length){
@@ -575,29 +628,37 @@ function renderResults(data){
   if (data.perspective_map && data.summary) renderPerspectiveMap(data);
   if (data.meme_view && ClearFrameMemes.itemIds(data).length) void renderMemeCards(data);
   const hash = globalThis.location?.hash;
-  if (hash && /^#finding-\d+$/.test(hash)) showSectionMode(hash.slice(1), 'high');
+  if (hash && /^#finding-\d+$/.test(hash)) openFinding(hash.slice(1));
 }
 
-function showSectionMode(id, mode){
-  const modes = sectionViewModes(id);
-  if (!sectionModes.has(id) || !modes.includes(mode)) return;
-  sectionModes.set(id, mode);
-  $('#' + id + '-detail').hidden = mode !== 'high';
+function setFindingOpen(button, open){
+  button.setAttribute('aria-expanded', String(open));
+  $('#' + button.getAttribute('aria-controls')).hidden = !open;
+}
+
+function openFinding(id){
+  const button = $('#' + id + ' .finding-heading');
+  if (button) setFindingOpen(button, true);
+}
+
+function showSectionMode(mode){
+  const modes = sectionViewModes();
+  if (!modes.includes(mode)) return;
+  reportMode = mode;
+  $('#overview-detail').hidden = mode !== 'high';
   for (const option of modes){
     const selected = option === mode;
-    const button = $('#' + id + '-tab-' + option);
+    const button = $('#overview-tab-' + option);
     button.setAttribute('aria-selected', String(selected));
     button.tabIndex = selected ? 0 : -1;
-    $('#' + id + '-' + option).hidden = !selected;
+    $('#overview-' + option).hidden = !selected;
   }
-  if (id === 'overview'){
-    const showMap = mode === 'middle';
-    $('#comparison-report').classList.toggle('report--map', showMap);
-    $('#report-sections').hidden = showMap;
-    const container = $('#overview-map');
-    if (showMap && !container.firstChild){
-      globalThis.ClearFramePerspectives?.render(container, null, { articles: latestResults.analysis_articles });
-    }
+  const showMap = mode === 'middle';
+  $('#comparison-report').classList.toggle('report--map', showMap);
+  $('#report-sections').hidden = mode !== 'high';
+  const container = $('#overview-map');
+  if (showMap && !container.firstChild){
+    globalThis.ClearFramePerspectives?.render(container, null, { articles: latestResults.analysis_articles });
   }
   updateMemeControls();
   updatePerspectiveControls();
@@ -605,45 +666,37 @@ function showSectionMode(id, mode){
 
 function updatePrintAvailability(){
   const eligible = new Set(latestResults ? ClearFrameMemes.itemIds(latestResults) : []);
-  const showingMap = sectionModes.get('overview') === 'middle';
-  const pendingMeme = !showingMap && [...sectionModes].some(([id, mode]) => mode === 'low' && eligible.has(id) && !renderedMemes.has(id));
+  const showingMap = reportMode === 'middle';
+  const pendingMeme = reportMode === 'low' && [...eligible].some(id => !renderedMemes.has(id));
   const pendingMap = showingMap && perspectiveState !== 'ready';
-  const pendingComic = sectionModes.get('overview') === 'comic' && !latestResults?.comic_view;
+  const pendingComic = reportMode === 'comic' && !latestResults?.comic_view;
   printResultsBtn.disabled = !latestResults || pendingMeme || pendingMap || pendingComic;
 }
 
 function updateMemeControls(){
   const available = latestResults && ClearFrameMemes.itemIds(latestResults).length > 0;
   const busy = memeState === 'generating' || memeState === 'loading';
-  const hasLowSelection = sectionModes.get('overview') !== 'middle' && [...sectionModes.values()].includes('low');
-  $("#regenerateMemes").hidden = !hasLowSelection || !latestResults?.meme_view;
+  $("#regenerateMemes").hidden = reportMode !== 'low' || !latestResults?.meme_view;
   $("#regenerateMemes").disabled = busy;
-  const eligible = new Set(latestResults ? ClearFrameMemes.itemIds(latestResults) : []);
-  sectionModes.forEach((mode, id) => {
-    const ready = renderedMemes.has(id);
-    const canGenerate = available && eligible.has(id);
-    $('#' + id + '-meme-controls').hidden = ready && !busy && memeState !== 'error';
-    $('#' + id + '-generate-memes').hidden = !canGenerate;
-    $('#' + id + '-generate-memes').disabled = !canGenerate || busy;
-    $('#' + id + '-generate-memes').textContent = memeState === 'error' ? 'Try again' : 'Generate memes';
-    $('#' + id + '-meme-privacy').hidden = !canGenerate || busy;
-    let message = 'Turn this summary into a meme and one short sentence.';
-    if (!canGenerate) message = 'There is no short version available for this section.';
-    else if (memeState === 'generating') message = 'Writing and reviewing your memes... You can read the high fidelity version now.';
-    else if (memeState === 'loading') message = 'Putting the captions on your memes...';
-    else if (memeState === 'error') message = memeError;
-    $('#' + id + '-meme-status').textContent = message;
-    $('#' + id + '-meme-status').dataset.state = memeState;
-  });
+  if (available){
+    $('#overview-meme-controls').hidden = memeState === 'ready';
+    $('#overview-generate-memes').disabled = busy;
+    $('#overview-generate-memes').textContent = memeState === 'error' ? 'Try again' : 'Generate memes';
+    $('#overview-meme-privacy').hidden = busy;
+    const status = $('#overview-meme-status');
+    status.textContent = memeState === 'generating' ? 'Writing and reviewing your memes…' :
+      memeState === 'loading' ? 'Adding captions…' : memeState === 'error' ? memeError : '';
+    status.dataset.state = memeState;
+  }
   updatePrintAvailability();
 }
 
 function updatePerspectiveControls(){
   const busy = perspectiveState === 'generating';
   const hasConversation = latestResults?.perspective_map?.version === 3;
-  $('#regeneratePerspectives').hidden = sectionModes.get('overview') !== 'middle' || !hasConversation;
+  $('#regeneratePerspectives').hidden = reportMode !== 'middle' || !hasConversation;
   $('#regeneratePerspectives').disabled = busy;
-  if (sectionModes.has('overview')){
+  if (latestResults?.summary){
     $('#perspectiveControls').hidden = hasConversation && perspectiveState === 'ready';
     $('#generatePerspectives').hidden = busy || hasConversation;
     $('#generatePerspectives').textContent = perspectiveState === 'error' ? 'Try again' : 'Generate conversation';
@@ -740,7 +793,7 @@ async function renderMemeCards(data){
     if (latestResults !== data || version !== memeRenderVersion) return;
     data.meme_view = view;
     cards.forEach(card => {
-      renderedMemes.set(card.id, card.html);
+      renderedMemes.add(card.id);
       $('#' + card.id + '-meme').innerHTML = card.html;
     });
     memeState = 'ready'; updateMemeControls();
@@ -786,13 +839,36 @@ async function generateMemes({ apiKey = keyEl.value.trim(), regenerate = false }
 
 $("#regenerateMemes").onclick = () => { void generateMemes({ regenerate: true }); };
 $('#regeneratePerspectives').onclick = () => { void generatePerspectiveMap({ regenerate: true }); };
+function setTextDetail(value){
+  const slider = $('#text-detail');
+  const quick = value === '0';
+  slider.value = value;
+  slider.setAttribute('aria-valuetext', quick ? 'Quick impression' : 'Full text');
+  $('#comparison-report').classList.toggle('report--quick', quick);
+}
+
+resultsEl.addEventListener('input', event => {
+  if (event.target.id === 'text-detail') setTextDetail(event.target.value);
+});
+
 resultsEl.addEventListener('click', event => {
+  const detail = event.target.closest('[data-detail]');
+  if (detail){ setTextDetail(detail.dataset.detail); return; }
   const tab = event.target.closest('[data-section-mode]');
-  if (tab){ showSectionMode(tab.dataset.section, tab.dataset.sectionMode); return; }
-  const finding = event.target.closest('[data-finding-link]');
-  if (finding){ showSectionMode(finding.hash.slice(1), 'high'); return; }
+  if (tab){ showSectionMode(tab.dataset.sectionMode); return; }
+  const button = event.target.closest('.finding-heading');
+  if (button){ setFindingOpen(button, button.getAttribute('aria-expanded') !== 'true'); return; }
   const link = event.target.closest('[data-high-section]');
-  if (link){ event.preventDefault(); showSectionMode(link.dataset.highSection, 'high'); return; }
+  if (link){
+    event.preventDefault();
+    showSectionMode('high');
+    setTextDetail('1');
+    const id = link.dataset.highSection;
+    if (id !== 'overview') openFinding(id);
+    $('#' + id).scrollIntoView();
+    $(id === 'overview' ? '#overview-tab-high' : '#' + id + ' .finding-heading').focus({ preventScroll: true });
+    return;
+  }
   if (event.target.closest('[data-generate-memes]')) void generateMemes({ regenerate: true });
   if (event.target.closest('[data-generate-perspectives]')) void generatePerspectiveMap({ regenerate: true });
 });
@@ -800,7 +876,7 @@ resultsEl.addEventListener('keydown', event => {
   const tab = event.target.closest('[data-section-mode]');
   if (!tab) return;
   let mode;
-  const modes = sectionViewModes(tab.dataset.section);
+  const modes = sectionViewModes();
   if (event.key === 'ArrowRight' || event.key === 'ArrowLeft'){
     const step = event.key === 'ArrowRight' ? 1 : -1;
     mode = modes[(modes.indexOf(tab.dataset.sectionMode) + step + modes.length) % modes.length];
@@ -808,17 +884,24 @@ resultsEl.addEventListener('keydown', event => {
   else if (event.key === 'Home') mode = 'high';
   else if (event.key === 'End') mode = 'low';
   else return;
-  event.preventDefault(); showSectionMode(tab.dataset.section, mode);
+  event.preventDefault(); showSectionMode(mode);
   $('#' + tab.dataset.section + '-tab-' + mode).focus();
 });
 saveResultsBtn.onclick = () => {
   if (!latestResults) return;
-  const { llm_analysis, ...results } = latestResults;
+  const results = exportResults(latestResults);
   const url = URL.createObjectURL(new Blob([JSON.stringify(results, null, 2) + '\n'], {type:'application/json'}));
   const link = document.createElement('a');
   link.href = url; link.download = 'results.json'; document.body.appendChild(link); link.click(); link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
+
+// Imported details belong in the download only, never in generation requests.
+const importedAnalysis = new WeakMap();
+
+function exportResults(data){
+  return importedAnalysis.has(data) ? { ...data, llm_analysis: importedAnalysis.get(data) } : data;
+}
 
 function parseResultsFile(text){
   const invalid = () => { throw new Error('This file does not contain readable ClearFrame results. Choose results.json or a saved ClearFrame run.'); };
@@ -906,8 +989,13 @@ function parseResultsFile(text){
     summary_supporting_articles: readList(content.summary_supporting_articles).map(readArticle),
     analysis_articles: articles,
   };
+  if (content.quick_summary) normalized.quick_summary = readText(content.quick_summary);
   const summarySentences = readSentenceMetadata(normalized.summary, content.summary_sentences);
   if (summarySentences) normalized.summary_sentences = summarySentences;
+  if (isObject(data.llm_analysis)) importedAnalysis.set(normalized, data.llm_analysis);
+  else if (rawRun) importedAnalysis.set(normalized, {
+    source_extraction: data.source_analysis || {}, pair_extractions: pairs, category_synthesis: content,
+  });
   // Preserve optional meme data; the catalog validator checks it before rendering.
   if (Object.hasOwn(data, 'meme_view')) normalized.meme_view = data.meme_view;
   if (Object.hasOwn(data, 'perspective_map')) normalized.perspective_map = data.perspective_map;
@@ -934,11 +1022,11 @@ async function importResultsFile(file){
     if (generation !== runGeneration || running) return;
     const data = parseResultsFile(text);
     renderResults(data);
-    showTab('results');
+    $('#progress').hidden = true;
     importStatus.textContent = 'Opened ' + file.name + '.';
     importStatus.hidden = true;
     setStatus('ok', importStatus.textContent);
-    $('#tabResults').focus();
+    resultsEl.focus();
   } catch (err) {
     if (generation !== runGeneration || running) return;
     importStatus.dataset.state = 'error';
@@ -949,45 +1037,6 @@ async function importResultsFile(file){
 }
 
 resultsFileInput.addEventListener('change', () => importResultsFile(resultsFileInput.files[0]));
-
-function renderAnalysis(data){
-  const analysis = data.llm_analysis || {};
-  const pairs = analysis.pair_extractions || [];
-  $("#analysisCount").textContent = pairs.length ? String(pairs.length) : "";
-
-  let html = '<div class="view-heading"><h1>Analysis details</h1></div>';
-  html += analysisSection("Source Article Extraction", renderJsonBlock(analysis.source_extraction || {}));
-  html += analysisSection("Pair Extractions", renderPairs(pairs));
-  html += analysisSection("Final Synthesis", renderJsonBlock(analysis.category_synthesis || {}));
-  analysisEl.innerHTML = html;
-}
-
-function analysisSection(title, body){
-  return '<section class="analysis-section"><h3>' + escapeHtml(title) + '</h3>' + body + '</section>';
-}
-
-function renderPairs(pairs){
-  if (!pairs.length) return '<div class="empty compact">No pair extraction output.</div>';
-  return pairs.map(pair => {
-    const ref = pair.article_reference || {};
-    const title = ref.title || "Untitled";
-    const country = ref.source_country || "";
-    const outlet = ref.outlet || "";
-    const answers = pair.category_answers || {};
-    let body = '<div class="meta">' + escapeHtml([country, outlet].filter(Boolean).join(" · ")) + '</div>';
-    Object.keys(answers).forEach(key => {
-      body += '<details class="analysis-detail"><summary>' + escapeHtml(labelCategory(key)) + '</summary>' +
-        renderJsonBlock(answers[key]) + '</details>';
-    });
-    return '<details class="analysis-card"><summary>' +
-      '<span>' + escapeHtml(title) + '</span><span class="meta">row ' + escapeHtml(pair.row_index) + '</span>' +
-      '</summary><div class="analysis-body">' + body + '</div></details>';
-  }).join("");
-}
-
-function renderJsonBlock(value){
-  return '<pre class="json-block">' + escapeHtml(JSON.stringify(value || {}, null, 2)) + '</pre>';
-}
 
 function labelCategory(key){
   return String(key || "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
@@ -1017,24 +1066,31 @@ function textAsHtml(s){
 
 // Dispatch a single decoded SSE event to the right renderer.
 function showRunError(message){
-  setStatus("err", "Comparison failed. See Progress for details.");
-  resultsEl.innerHTML = '<div class="view-heading"><p class="eyebrow">Comparison interrupted</p>' +
-    '<h1>We could not complete this comparison.</h1><p>' + escapeHtml(message) + '</p>' +
-    '<p>Check Progress for details, or try another article.</p></div>';
-  analysisEl.innerHTML = '<p class="empty">There are no notes for this comparison.</p>';
+  if (currentStep === 3 && /GDELT/i.test(message)) showGdeltFailure(message);
+  else renderProgress('error', message);
+  setStatus("err", "Comparison interrupted.");
+  resultsEl.innerHTML = '';
 }
 
 function handleMsg(msg, apiKey){
   if (msg.type === "line") appendLine(msg.text);
   else if (msg.type === "result"){
-    renderResults(msg.data); renderAnalysis(msg.data); showTab("results");
-    setStatus("ok", "Done. Your results are ready.");
-    if (apiKey) void generateMemes({ apiKey });
-    if (apiKey) void generatePerspectiveMap({ apiKey });
+    const endedEarly = currentStep > 0 && currentStep < progressSteps.length &&
+      !msg.data.summary && !msg.data.categories?.length;
+    const reason = msg.data.stop_reason || (endedEarly ? 'No suitable articles were available to compare.' : '');
+    if (/^GDELT search failed/i.test(reason)) showGdeltFailure(reason);
+    else renderProgress(reason ? 'stopped' : 'complete', reason);
+    if (currentStep === 3 && /^No GDELT candidates/i.test(reason)) $('#stepStatus-3').textContent = 'No matches';
+    renderResults(msg.data);
+    setStatus(reason ? "err" : "ok", reason ? "Comparison stopped." : "Results");
+    if (apiKey && !reason){
+      void generateMemes({ apiKey });
+      void generatePerspectiveMap({ apiKey });
+    }
   }
   else if (msg.type === "error"){ appendLine("ERROR: " + msg.text); showRunError(msg.text); }
   else if (msg.type === "done"){
-    if (dot.className.indexOf("err") === -1 && dot.className.indexOf("ok") === -1) setStatus("ok", "Finished.");
+    if (!latestResults && dot.className.includes("run")) showRunError("The comparison ended without results. Please try again.");
   }
 }
 
@@ -1096,7 +1152,7 @@ $("#form").addEventListener("submit", async e => {
   if (memeController) memeController.abort();
   memeRenderVersion += 1;
   memeState = 'idle'; memeError = '';
-  sectionModes.clear(); renderedMemes.clear();
+  reportMode = 'high'; renderedMemes.clear();
   importStatus.hidden = true;
   resultsFileInput.value = '';
   try {
@@ -1104,28 +1160,26 @@ $("#form").addEventListener("submit", async e => {
     else localStorage.removeItem(KEY_STORE);
   } catch (_err) { /* The comparison can run even when browser storage is blocked. */ }
 
-  consoleEl.innerHTML = ""; resultsEl.innerHTML = ""; analysisEl.innerHTML = ""; rawLog = "";
+  rawLog = "";
+  $('#copyLog').hidden = true;
+  startProgress();
   latestResults = null;
   showReader();
-  $("#resultsTools").hidden = true;
+  $("#resultsBar").hidden = true;
   saveResultsBtn.disabled = true;
   $("#regenerateMemes").hidden = true;
   $('#regeneratePerspectives').hidden = true;
   copyResultsBtn.disabled = true;
   printResultsBtn.disabled = true;
-  resultsEl.innerHTML = '<div class="view-heading"><p class="eyebrow">Comparison in progress</p><h1>Looking at other articles.</h1>' +
-    '<p>Your results will appear here when the comparison is complete. Follow along in Progress.</p></div>';
-  analysisEl.innerHTML = '<p class="empty">Notes will appear when this comparison is complete.</p>';
-  $("#resCount").textContent = "";
-  $("#analysisCount").textContent = "";
-  showTab("console");
-  $("#tabConsole").focus();
+  resultsEl.innerHTML = '';
+  $("#progressSummary").focus();
   running = true; goBtn.disabled = true;
   resultsFileInput.disabled = true;
-  setStatus("run", "Comparing articles. Follow along in Progress.");
+  setStatus("run", "Comparing articles…");
 
   try {
     await streamRun(url, apiKey);
+    if (!latestResults && dot.className.includes("run")) showRunError("The connection closed before results arrived. Please try again.");
   } catch (err) {
     showRunError("The connection was interrupted. Check that the server is still running and try again.");
   } finally {

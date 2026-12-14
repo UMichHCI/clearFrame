@@ -40,7 +40,7 @@ class ResultArticleTests(unittest.TestCase):
             "source_url": "https://source.example/story",
             "source_title": "Source headline",
             "plan": {"original_source_country": "Source Country"},
-            "synthesis": {"summary": "Summary", "categories": {}},
+            "synthesis": {"summary": "Summary", "quick_summary": "Takeaway", "categories": {}},
             "pair_analyses": [
                 {"article_reference": {
                     "title": "First comparison",
@@ -63,7 +63,9 @@ class ResultArticleTests(unittest.TestCase):
             ],
         }
 
-        articles = _summarize_result(result)["analysis_articles"]
+        report = _summarize_result(result)
+        self.assertEqual(report["quick_summary"], "Takeaway")
+        articles = report["analysis_articles"]
 
         self.assertEqual([article["role"] for article in articles], [
             "source", "comparison", "comparison"

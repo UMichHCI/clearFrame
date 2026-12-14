@@ -986,8 +986,14 @@ rewrite it. Each main sentence should advance an interpretation or explain its
 consequences, rather than add another reported detail. Check that multiple supported
 viewpoints inform the synthesis without turning it into an article-by-article survey.
 
+Also write quick_summary as a standalone condensation of the full synthesis in
+one or two sentences, at most 50 words. State the most important difference in
+framing and why it matters to the reader. Preserve any qualification needed to
+keep the takeaway accurate. Use only claims in the full synthesis.
+
 Return ONLY valid JSON, no markdown fences:
 {
+  "quick_summary": "<short takeaway>",
   "sentences": [
     {"text": "<sentence>", "mentions": [{"phrase": "<verbatim phrase from text>", "source_ids": [1]}]}
   ]

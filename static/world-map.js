@@ -436,6 +436,7 @@ globalThis.ClearFrameWorldMap = (() => {
       status.textContent = missing.length ? 'Map location unavailable for ' + missing.join(', ') + '.' :
         perspectives.length ? '' : 'There are no sources with a known country to place on the map.';
       status.hidden = conversation || (Boolean(perspectives.length) && !missing.length);
+      fitCountries();
       updateHighlights(); schedule();
     }).catch(() => {
       if (active) {
