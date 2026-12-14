@@ -317,9 +317,9 @@ function countryButton(label, locations){
   const stops = locations.flatMap(({ hue }, index) => [100 * index / locations.length, 100 * (index + 1) / locations.length]
     .map(position => 'hsl(' + hue + ' 40% 39%) ' + position + '%'));
   const countries = locations.map(location => location.country).join(', ');
-  return '<button type="button" class="text-map-country" data-map-selection="' + locations.map(location => location.id).join(' ') +
+  return '<span role="button" tabindex="0" class="text-map-country" data-map-selection="' + locations.map(location => location.id).join(' ') +
     '" style="--map-underline:linear-gradient(90deg,' + stops.join(',') + ')" aria-pressed="false"' +
-    ' aria-label="' + escapeAttribute(label + ' (' + countries + ')') + '">' + escapeHtml(label) + '</button>';
+    ' aria-label="' + escapeAttribute(label + ' (' + countries + ')') + '">' + escapeHtml(label) + '</span>';
 }
 
 function readSentenceMetadata(text, metadata){
@@ -381,7 +381,7 @@ function mappedReportText(id, text, refs, byUrl, colorFor, { finding = false, ci
   if (!sentences && !finding) prose = prose.replaceAll('<p>', '<p class="summary-paragraph">');
   return '<div class="report-text-map" data-locations="' + escapeAttribute(JSON.stringify(locations)) + '">' +
     '<div class="text-map-prose">' + prose + reportReferences(refs, byCountry) + '</div>' +
-    '<aside class="text-map-aside" aria-label="Source locations"><p class="text-map-label">Source locations</p>' +
+    '<aside class="text-map-aside" aria-label="Source locations">' +
     '<section id="' + id + '-text-map"></section>' +
     '<p class="text-map-status" role="status"></p></aside></div>';
 }
@@ -406,7 +406,15 @@ function mountTextMaps(){
       onCountrySelect: country => selectCountries(country, true),
     });
     textMaps.push(map);
-    buttons.forEach(button => button.addEventListener('click', () => selectCountries(button.dataset.mapSelection)));
+    buttons.forEach(button => {
+      button.addEventListener('click', () => selectCountries(button.dataset.mapSelection));
+      button.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' '){
+          event.preventDefault();
+          button.click();
+        }
+      });
+    });
 
     function selectCountries(selection, fromMap){
       const key = selection.split(' ').sort().join(' ');
@@ -433,25 +441,26 @@ function sectionViewModes(id){
 
 function sectionViews(id, label, highContent){
   sectionModes.set(id, 'high');
-  const middleTab = id === 'overview' ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Map</button>' : '';
+  const middleTab = id === 'overview' ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Conversation</button>' : '';
   const comicTab = id === 'overview' ? '<button id="overview-tab-comic" type="button" role="tab" aria-selected="false" aria-controls="overview-comic" tabindex="-1" data-section="overview" data-section-mode="comic">Comic</button>' : '';
   const comicPanel = id === 'overview' ? '<div id="overview-comic" class="section-comic" role="tabpanel" aria-labelledby="overview-tab-comic" tabindex="0" hidden>' +
     '<div class="comic-controls"><p class="comic-note">Make a stick-figure story from this comparison. This sends the analysis to OpenAI in one request.</p>' +
     '<button type="button" class="generate-memes comic-generate">Generate comic</button>' +
     '<p class="comic-status" role="status"></p></div><div class="comic-output"></div></div>' : '';
   const middlePanel = id === 'overview' ? '<div id="overview-middle" class="section-middle" role="tabpanel" aria-labelledby="overview-tab-middle" tabindex="0" hidden>' +
+    '<div class="conversation-context"><h2>Context</h2><p id="conversationContext"></p></div>' +
     '<div id="perspectiveControls" class="meme-controls">' +
     '<p id="perspectiveStatus" class="meme-status" role="status" aria-live="polite"></p>' +
     '<p id="perspectivePrivacy" class="meme-privacy">OpenAI uses your account to write a conversation covering all findings.</p>' +
     '<button type="button" id="generatePerspectives" class="generate-memes" data-generate-perspectives>Generate conversation</button></div><div id="overview-map"></div></div>' : '';
-  return '<div class="section-modes" role="tablist" aria-label="View for ' + escapeAttribute(label) + '">' +
+  return '<div class="section-tools"><div class="section-modes" role="tablist" aria-label="View for ' + escapeAttribute(label) + '">' +
     '<button id="' + id + '-tab-high" type="button" role="tab" aria-selected="true" aria-controls="' + id + '-high" data-section="' + id + '" data-section-mode="high">Text</button>' +
     middleTab + comicTab +
     '<button id="' + id + '-tab-low" type="button" role="tab" aria-selected="false" aria-controls="' + id + '-low" tabindex="-1" data-section="' + id + '" data-section-mode="low">Meme</button></div>' +
-    '<div id="' + id + '-high" class="section-high" role="tabpanel" aria-labelledby="' + id + '-tab-high" tabindex="0">' +
-    '<div class="text-detail-control"><span id="' + id + '-detail-quick">Quick impression</span>' +
+    '<div class="text-detail-control" id="' + id + '-detail"><span id="' + id + '-detail-quick">Quick impression</span>' +
     '<input type="range" min="0" max="100" value="50" aria-label="Level of detail" aria-describedby="' + id + '-detail-quick ' + id + '-detail-full">' +
-    '<span id="' + id + '-detail-full">Full context</span></div>' + highContent + '</div>' +
+    '<span id="' + id + '-detail-full">Full context</span></div></div>' +
+    '<div id="' + id + '-high" class="section-high" role="tabpanel" aria-labelledby="' + id + '-tab-high" tabindex="0">' + highContent + '</div>' +
     middlePanel + comicPanel +
     '<div id="' + id + '-low" class="section-low" role="tabpanel" aria-labelledby="' + id + '-tab-low" tabindex="0" hidden>' +
     '<div id="' + id + '-meme" class="section-meme"></div>' +
@@ -491,16 +500,16 @@ function renderResults(data){
   const comparisons = articles.filter(article => article.role !== 'source');
   const countries = new Set(articles.map(article => article.source_country).filter(Boolean));
   $("#resCount").textContent = cats.length ? String(cats.length) : '';
-  let html = '<article class="report" id="comparison-report"><header class="report-heading"><p class="eyebrow">Your article</p>' +
+  let html = '<article class="report" id="comparison-report"><header class="report-heading"><div><p class="eyebrow">Your article</p>' +
     '<h1>' + (source ? articleLink(source) : 'Your article comparison') + '</h1>';
   if (source){
     const metadata = [source.source_country, source.outlet].filter(Boolean).join(' / ');
     html += '<p class="source-meta">' + escapeHtml(metadata) + '</p>';
   }
-  html += '</header><div class="report-scope" aria-label="Comparison scope">' +
+  html += '</div><div class="report-scope" aria-label="Comparison scope">' +
     '<div><strong>' + comparisons.length + '</strong><span>other articles</span></div>' +
     '<div><strong>' + countries.size + '</strong><span>countries</span></div>' +
-    '<div><strong>' + cats.length + '</strong><span>differences</span></div></div>';
+    '<div><strong>' + cats.length + '</strong><span>differences</span></div></div></header>';
   if (data.stop_reason){
     html += '<section class="stop-reason"><h2>Comparison stopped</h2><p>' + textAsHtml(data.stop_reason) + '</p></section>';
   }
@@ -555,9 +564,12 @@ function renderResults(data){
   }
   resultsEl.innerHTML = html + '</div></article>';
   mountTextMaps();
-  if (data.summary) globalThis.ClearFrameComic?.mount($('#overview-comic'), {
-    data, getApiKey:() => keyEl.value.trim(), focusKey:focusApiKey, onChange:updatePrintAvailability,
-  });
+  if (data.summary){
+    renderConversationContext(data);
+    globalThis.ClearFrameComic?.mount($('#overview-comic'), {
+      data, getApiKey:() => keyEl.value.trim(), focusKey:focusApiKey, onChange:updatePrintAvailability,
+    });
+  }
   updateMemeControls();
   updatePerspectiveControls();
   if (data.perspective_map && data.summary) renderPerspectiveMap(data);
@@ -570,6 +582,7 @@ function showSectionMode(id, mode){
   const modes = sectionViewModes(id);
   if (!sectionModes.has(id) || !modes.includes(mode)) return;
   sectionModes.set(id, mode);
+  $('#' + id + '-detail').hidden = mode !== 'high';
   for (const option of modes){
     const selected = option === mode;
     const button = $('#' + id + '-tab-' + option);
@@ -635,11 +648,20 @@ function updatePerspectiveControls(){
     $('#generatePerspectives').hidden = busy || hasConversation;
     $('#generatePerspectives').textContent = perspectiveState === 'error' ? 'Try again' : 'Generate conversation';
     $('#perspectivePrivacy').hidden = busy || hasConversation;
-    $('#perspectiveStatus').textContent = busy ? 'Generating the map conversation…' :
+    $('#perspectiveStatus').textContent = busy ? 'Generating the conversation…' :
       perspectiveState === 'error' ? perspectiveError : '';
     $('#perspectiveStatus').dataset.state = perspectiveState;
   }
   updatePrintAvailability();
+}
+
+function renderConversationContext(data){
+  // Older saved reports have the overview but no conversation introduction.
+  const introduction = data.perspective_map?.context?.trim?.() || Array.from(
+    new Intl.Segmenter('en', { granularity: 'sentence' }).segment(data.summary),
+    part => part.segment
+  ).slice(0, 2).join('');
+  $('#conversationContext').textContent = introduction.trim();
 }
 
 function renderPerspectiveMap(data){
@@ -658,7 +680,7 @@ async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate 
   const previous = data.perspective_map;
   if (previous?.version === 3 && !regenerate){ renderPerspectiveMap(data); return; }
   if (!apiKey){
-    perspectiveState = 'error'; perspectiveError = 'Enter your OpenAI key to generate the map conversation.';
+    perspectiveState = 'error'; perspectiveError = 'Enter your OpenAI key to generate the conversation.';
     updatePerspectiveControls(); focusApiKey(); return;
   }
   const controller = new AbortController();
@@ -683,15 +705,16 @@ async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate 
       perspectiveState = 'error';
       perspectiveError = oldMapResponse || response.status === 404 ?
         'The ClearFrame server is running an older version. Restart app.py, then try again.' :
-        payload.error || 'Could not generate the map conversation. Try again.';
+        payload.error || 'Could not generate the conversation. Try again.';
       updatePerspectiveControls(); return;
     }
     const view = ClearFramePerspectives.validateConversationMap(payload.perspective_map);
     data.perspective_map = view;
+    renderConversationContext(data);
     renderPerspectiveMap(data);
   } catch (_error){
     if (controller.signal.aborted || latestResults !== data || version !== perspectiveVersion) return;
-    perspectiveState = 'error'; perspectiveError = 'Could not generate the map conversation. Check your connection and OpenAI key, then try again.';
+    perspectiveState = 'error'; perspectiveError = 'Could not generate the conversation. Check your connection and OpenAI key, then try again.';
     updatePerspectiveControls();
   } finally {
     if (perspectiveController === controller) perspectiveController = null;

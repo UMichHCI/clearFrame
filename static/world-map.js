@@ -70,6 +70,7 @@ globalThis.ClearFrameWorldMap = (() => {
     const comparisonList = node('details', 'world-comparison-list');
     if (mapOnly){
       const mapTools = node('div', 'world-map-tools');
+      if (coverage) mapTools.append(node('p', 'text-map-label', 'Source locations'));
       mapTools.append(controls, lineLegend);
       container.append(mapTools, viewport, tooltip, status, credit);
     } else {
@@ -139,7 +140,7 @@ globalThis.ClearFrameWorldMap = (() => {
       listenConnection(button, 'blur', () => hideConnectionPreview(index)); comparisonList.append(button); comparisonChoices.push(button);
     }
     setConnections(connections);
-    if (!conversation && !edges.length){
+    if (!mapOnly && !edges.length){
       container.insertBefore(node('p', 'world-status', 'No direct comparisons were identified between these answers.'), credit);
     }
 

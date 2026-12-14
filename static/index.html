@@ -44,6 +44,7 @@
         <button id="tabConsole" role="tab" aria-selected="false" aria-controls="consoleView" tabindex="-1">Progress</button>
         <button id="tabAnalysis" role="tab" aria-selected="false" aria-controls="analysis" tabindex="-1">Details<span class="count" id="analysisCount"></span></button>
       </div>
+      <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText"></span></div>
       <div class="toolbar" id="resultsTools" hidden>
         <button id="regenerateMemes" hidden title="Makes a new set using your OpenAI account">Regenerate memes</button>
         <button id="regeneratePerspectives" hidden title="Uses your OpenAI account to regenerate the conversation">Regenerate conversation</button>
@@ -57,7 +58,6 @@
         </details>
       </div>
     </nav>
-    <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText"></span></div>
     <div id="results" role="tabpanel" aria-labelledby="tabResults" tabindex="0"></div>
     <section id="consoleView" role="tabpanel" aria-labelledby="tabConsole" tabindex="0" style="display:none">
       <div class="view-heading"><h1>Comparison progress</h1></div>

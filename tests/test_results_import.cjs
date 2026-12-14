@@ -127,7 +127,7 @@ test('Text maps use saved phrase metadata and give each country a consistent col
   assert.match(html, /id="overview-text-map"/);
   assert.match(html, /id="finding-1-text-map"/);
   assert.match(html, /summary-paragraph">The story concerns Oman\. <span data-map-countries="0 1">/);
-  assert.match(html, /data-map-selection="0 1"[^>]*>Several outlets emphasize costs<\/button>/);
+  assert.match(html, /data-map-selection="0 1"[^>]*>Several outlets emphasize costs<\/span>/);
   const hue = html.match(/&quot;country&quot;:&quot;India&quot;,&quot;hue&quot;:([^}]+)/)[1];
   assert.equal(html.split('&quot;country&quot;:&quot;India&quot;,&quot;hue&quot;:' + hue).length, 3);
 });

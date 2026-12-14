@@ -95,7 +95,8 @@ click **Compare articles**.
   from the overview and findings. The app draws the panels, captions, and speech
   bubbles. **Save results** includes the comic so it can reopen without another
   model call.
-  The **Map** tab opens one conversation about the whole comparison. After the
+  The **Conversation** tab opens with two sentences about what happened and what
+  is at stake, followed by one discussion of the whole comparison. After the
   analysis finishes, one model request receives the summary, every finding, and
   the article evidence together. The model chooses how the discussion unfolds,
   who speaks, and how often each speaker returns.

@@ -1,4 +1,4 @@
-"""Generate the analysis-wide conversation used by the Map tab."""
+"""Generate the context and dialogue for the Conversation tab."""
 
 import json
 
@@ -42,10 +42,14 @@ turns for each speaker yourself. End when the speakers have worked through the f
 disagreement or open question intact.
 
 Return one JSON object in this order:
-1. "question": the question text.
-2. "turns": the entire scene in order. Each entry has only "speaker_id" (use the supplied ID) and "text"
+1. "context": two short sentences for a reader encountering this story for the first time. Name the people
+   or groups involved and explain what happened or was proposed. Then explain what is at stake in the
+   discussion. Use plain, neutral language and only details supported by the articles. Keep this paragraph
+   separate from the speakers' lines and leave the arguments for the conversation.
+2. "question": the question text.
+3. "turns": the entire scene in order. Each entry has only "speaker_id" (use the supplied ID) and "text"
    (only the words this person says, without speaker labels, stage directions, or citation markers).
-3. "annotations": after the entire scene, add one entry per turn with its one-based number in "turn". Set
+4. "annotations": after the entire scene, add one entry per turn with its one-based number in "turn". Set
    "reply_to" to the one-based number of the earlier turn it answers, or null for the opener. Set "relation" to "shared"
    for a point of agreement, "contrast" for disagreement, "reply" for another kind of answer, and null for the
    opener. In "comparison", give points of agreement or disagreement a short map label, and use an empty
@@ -56,7 +60,7 @@ Return one JSON object in this order:
 
 def _conversation_input(data):
     if not isinstance(data, dict) or not isinstance(data.get("summary"), str) or not data["summary"].strip():
-        raise ConversationInputError("These results have no comparison summary for the map conversation.")
+        raise ConversationInputError("These results have no comparison summary for the conversation.")
 
     articles = {}
 
@@ -125,8 +129,7 @@ def _conversation_input(data):
     }
 
 
-def _clean_conversation(raw, speakers):
-    view = json.loads(extract_json(raw))
+def _clean_conversation(view, speakers):
     if not isinstance(view, dict) or not isinstance(view.get("turns"), list):
         raise ValueError("The model returned no conversation")
     allowed_ids = {speaker["id"]: set(speaker["article_ids"]) for speaker in speakers}
@@ -183,6 +186,7 @@ def generate_perspective_map(data, client):
         max_tokens=max(2500, len(context["findings"]) * 900 + len(context["speakers"]) * 350),
         response_format={"type": "json_object"}, retry_rate_limits=False,
     )
-    conversation = _clean_conversation(raw, context["speakers"])
+    view = json.loads(extract_json(raw))
+    conversation = _clean_conversation(view, context["speakers"])
     return {"version": 3, "speakers": context["speakers"], "article_references": context["articles"],
-            "questions": [conversation]}
+            "context": view.get("context", ""), "questions": [conversation]}

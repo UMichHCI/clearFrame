@@ -481,7 +481,7 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_perspectives(self, body):
         api_key = body.get("api_key")
         if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to generate the map conversation."}, 400)
+            self._send_json({"error": "Enter your OpenAI key to generate the conversation."}, 400)
             return
         try:
             with OpenAI(api_key=api_key.strip(), timeout=90, max_retries=0) as client:
@@ -490,10 +490,10 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": str(error)}, 400)
             return
         except (AttributeError, KeyError, TypeError):
-            self._send_json({"error": "These results do not contain readable article information for the map conversation."}, 400)
+            self._send_json({"error": "These results do not contain readable article information for the conversation."}, 400)
             return
         except Exception:
-            self._send_json({"error": "Could not generate the map conversation. Check your connection and OpenAI key, then try again."}, 502)
+            self._send_json({"error": "Could not generate the conversation. Check your connection and OpenAI key, then try again."}, 502)
             return
         self._send_json({"perspective_map": perspective_map})
 
