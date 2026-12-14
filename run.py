@@ -58,6 +58,7 @@ def run_clearframe_pipeline(
     gdelt_results_per_country: int = GDELT_RESULTS_PER_COUNTRY,
     gdelt_overfetch_factor: int = GDELT_OVERFETCH_FACTOR,
     max_articles_per_outlet: int = MAX_ARTICLES_PER_OUTLET,
+    *, article=None, progress=None, client=None,
 ) -> dict:
     """
     Full ClearFrame pipeline, grounded in the Herman/Chomsky propaganda model.
@@ -85,7 +86,8 @@ def run_clearframe_pipeline(
     Returns:
         dict with all intermediate and final outputs for debugging
     """
-    client = OpenAI(api_key=api_key or os.environ.get("OPENAI_API_KEY"))
+    emit = progress or print
+    client = client or OpenAI(api_key=api_key or os.environ.get("OPENAI_API_KEY"))
 
     def _early_exit(**extra) -> dict:
         base = {
@@ -100,27 +102,31 @@ def run_clearframe_pipeline(
         return base
 
     # â”€â”€ Stage 1: Fetch base article via trafilatura â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    print("\n[1/9] Fetching base article via trafilatura...")
-    article_text, pub_date, source_title = get_article_text(source_url)
+    emit("\n[1/9] Fetching base article via trafilatura...")
+    if article is None:
+        article_text, pub_date, source_title = get_article_text(source_url)
+    else:
+        article_text, pub_date, source_title = article
+        pub_date = pub_date or datetime.now(timezone.utc)
     if not article_text:
         raise ValueError(f"trafilatura could not extract text from: {source_url}")
-    print(f"      Extracted {len(article_text)} characters.")
-    print(f"      Title: {source_title or '(not found)'}")
-    print(f"      Preview: {article_text[:200]}...\n")
+    emit(f"      Extracted {len(article_text)} characters.")
+    emit(f"      Title: {source_title or '(not found)'}")
+    emit(f"      Preview: {article_text[:200]}...\n")
 
     # â”€â”€ Stage 2: Build GDELT query plan â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    print("[2/9] Building GDELT query plan...")
+    emit("[2/9] Building GDELT query plan...")
     try:
         plan = make_query_plan(article_text, source_url, client, publication_date=pub_date)
         plan = clean_plan(plan, max_terms=4)
     except ValueError as exc:
         stop_reason = f"ClearFrame could not build a valid query plan: {exc}"
-        print(f"      [STOP] {stop_reason}")
+        emit(f"      [STOP] {stop_reason}")
         return _early_exit(source_title=source_title, article_text=article_text,
                            stop_reason=stop_reason)
     article_type = plan["article_type"]
-    print(f"      Plan     : {plan}")
-    print(f"      Article type: {article_type}")
+    emit(f"      Plan     : {plan}")
+    emit(f"      Article type: {article_type}")
 
     non_country_actors = find_non_country_actors(plan["actor_countries"])
     if non_country_actors:
@@ -129,7 +135,7 @@ def run_clearframe_pipeline(
             "The query plan identified an actor that is not a valid GDELT source "
             f"country: {invalid_names}. ClearFrame stopped before searching GDELT."
         )
-        print(f"      [STOP] {stop_reason}")
+        emit(f"      [STOP] {stop_reason}")
         return _early_exit(
             source_title=source_title,
             article_text=article_text,
@@ -144,7 +150,7 @@ def run_clearframe_pipeline(
             "coverage, but the query plan identified only one: "
             f"{plan['actor_countries'][0]}."
         )
-        print(f"      [STOP] {stop_reason}")
+        emit(f"      [STOP] {stop_reason}")
         return _early_exit(
             source_title=source_title,
             article_text=article_text,
@@ -158,14 +164,14 @@ def run_clearframe_pipeline(
         plan["coverage_start_date"], plan["coverage_end_date"]
     )
     event_country = plan["source_country"]
-    print(f"      Query    : {query}")
-    print(f"      Date range: {start_dt} â†’ {end_dt}")
-    print(f"      Event country (used to prefer local sources): {event_country}")
-    print(f"      Original source country excluded: {plan['original_source_country']}")
-    print(f"      Actor countries searched: {', '.join(plan['query_countries'])}")
+    emit(f"      Query    : {query}")
+    emit(f"      Date range: {start_dt} â†’ {end_dt}")
+    emit(f"      Event country (used to prefer local sources): {event_country}")
+    emit(f"      Original source country excluded: {plan['original_source_country']}")
+    emit(f"      Actor countries searched: {', '.join(plan['query_countries'])}")
 
     # â”€â”€ Stage 3: Search GDELT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    print(f"\n[3/9] Searching GDELT ({start_dt[:8]} to {end_dt[:8]}, "
+    emit(f"\n[3/9] Searching GDELT ({start_dt[:8]} to {end_dt[:8]}, "
           f"one combined request, pool target="
           f"{gdelt_results_per_country * gdelt_overfetch_factor} per country)...")
     try:
@@ -179,7 +185,7 @@ def run_clearframe_pipeline(
         )
     except GDELTSearchError as exc:
         stop_reason = f"GDELT search failed: {exc} ClearFrame stopped."
-        print(f"      [STOP] {stop_reason}")
+        emit(f"      [STOP] {stop_reason}")
         return _early_exit(
             source_title=source_title,
             article_text=article_text,
@@ -189,47 +195,49 @@ def run_clearframe_pipeline(
             stop_reason=stop_reason,
         )
     gdelt_df = pd.DataFrame(gdelt_articles)
-    print(f"      GDELT returned {len(gdelt_df)} articles.")
+    emit(f"      GDELT returned {len(gdelt_df)} articles.")
 
     if gdelt_df.empty:
         stop_reason = (
             "No GDELT candidates matched the query for the selected actor countries "
             "and coverage period. ClearFrame stopped before fetching comparison articles."
         )
-        print(f"      [STOP] {stop_reason}")
+        emit(f"      [STOP] {stop_reason}")
         return _early_exit(source_title=source_title, article_text=article_text,
                            plan=plan, query=query, article_type=article_type,
                            stop_reason=stop_reason)
 
     candidates_df = deduplicate_candidate_metadata(gdelt_df)
-    print(f"      Metadata deduplication kept {len(candidates_df)}/{len(gdelt_df)} candidate(s).")
+    emit(f"      Metadata deduplication kept {len(candidates_df)}/{len(gdelt_df)} candidate(s).")
 
     common = {"source_title": source_title, "article_text": article_text,
               "plan": plan, "query": query,
               "gdelt_df": gdelt_df, "article_type": article_type}
 
     # Stage 4: Fetch the complete candidate pool before any semantic decision.
+    emit("[4/9] Reading the comparison articles...")
     fulltext_df = fetch_candidate_texts(
         candidates_df, list(range(len(candidates_df))), event_country
     )
     if fulltext_df.empty:
-        print("      No candidate yielded usable full text. Exiting early.")
+        emit("      No candidate yielded usable full text. Exiting early.")
         return _early_exit(**common, gate_results=[])
 
     # Stage 5: NLP near-duplicate clustering within each source country.
-    print(f"\n[5/9] Removing near-duplicate full-text articles with word-shingle similarity...")
+    emit(f"\n[5/9] Removing near-duplicate full-text articles with word-shingle similarity...")
     deduplicated_df, duplicate_clusters = remove_near_duplicate_texts(
         fulltext_df,
         body_threshold=NEAR_DUP_BODY_THRESHOLD,
         title_threshold=NEAR_DUP_TITLE_THRESHOLD,
     )
     removed_count = len(fulltext_df) - len(deduplicated_df)
-    print(f"      Removed {removed_count} near-duplicate article(s); "
+    emit(f"      Removed {removed_count} near-duplicate article(s); "
           f"{len(deduplicated_df)} candidate(s) remain.")
-    print_candidate_countries(deduplicated_df, plan["query_countries"])
+    if not progress:
+        print_candidate_countries(deduplicated_df, plan["query_countries"])
 
     # Stage 6: One full-text relevance judgment per deduplicated candidate.
-    print(f"\n[6/9] Full-text topical gate over {len(deduplicated_df)} candidate(s)...")
+    emit(f"\n[6/9] Full-text topical gate over {len(deduplicated_df)} candidate(s)...")
     gate_results = topical_gate(article_text, deduplicated_df, article_type, client)
     metadata_by_index = {
         int(row["row_index"]): row for _, row in deduplicated_df.iterrows()
@@ -237,45 +245,45 @@ def run_clearframe_pipeline(
     for result in gate_results:
         verdict = "PASS" if result.get("topically_relevant") else "drop"
         row = metadata_by_index.get(int(result.get("row_index", -1)), {})
-        print(f"        [{verdict}] row {int(result.get('row_index', -1)):<2} "
+        emit(f"        [{verdict}] row {int(result.get('row_index', -1)):<2} "
               f"{str(row.get('domain', '?')):<28} {result.get('reason', '')}")
 
     passed = {r["row_index"] for r in gate_results if r.get("topically_relevant")}
     relevant_df = deduplicated_df[deduplicated_df["row_index"].isin(passed)].reset_index(drop=True)
-    print(f"      {len(relevant_df)}/{len(deduplicated_df)} candidate(s) passed.")
+    emit(f"      {len(relevant_df)}/{len(deduplicated_df)} candidate(s) passed.")
     if relevant_df.empty:
-        print("      Nothing passed the topical gate. Exiting early.")
+        emit("      Nothing passed the topical gate. Exiting early.")
         return _early_exit(**common, gate_results=gate_results,
                            fulltext_df=fulltext_df)
 
     # Stage 7: Prefer outlet breadth, then allow a second item per outlet.
-    print(f"\n[7/9] Selecting a diverse set: up to {gdelt_results_per_country} per country, "
+    emit(f"\n[7/9] Selecting a diverse set: up to {gdelt_results_per_country} per country, "
           f"at most {max_articles_per_outlet} per outlet...")
     diverse_df = select_diverse_articles(
         relevant_df,
         max_per_country=gdelt_results_per_country,
         max_per_outlet=max_articles_per_outlet,
     )
-    print(f"      Selected {len(diverse_df)}/{len(relevant_df)} relevant article(s).")
+    emit(f"      Selected {len(diverse_df)}/{len(relevant_df)} relevant article(s).")
     if diverse_df.empty:
         return _early_exit(**common, gate_results=gate_results,
                            fulltext_df=fulltext_df)
 
     # Stage 8: Chomsky pair analysis over every diverse selection.
-    print(f"\n[8/9] Chomsky pair analysis over {len(diverse_df)} selected article(s)...")
-    print(f"      First extracting your article once across "
+    emit(f"\n[8/9] Chomsky pair analysis over {len(diverse_df)} selected article(s)...")
+    emit(f"      First extracting your article once across "
           f"{len(SINGLE_ARTICLE_CATEGORIES)} single-article categories.")
     source_analysis = extract_source_article_analysis(article_text, source_url, client)
-    print("      Source extraction complete. Reusing that fixed source analysis for "
+    emit("      Source extraction complete. Reusing that fixed source analysis for "
           f"{', '.join(SINGLE_ARTICLE_CATEGORIES)}.")
-    print("      Comparative categories are analyzed directly between your article and "
+    emit("      Comparative categories are analyzed directly between your article and "
           f"each GDELT article: {', '.join(COMPARATIVE_CATEGORIES)}.")
 
     pair_analyses:   list[dict]      = []
 
     rows = [row for _, row in diverse_df.iterrows()]
     workers = min(PAIR_ANALYSIS_MAX_WORKERS, len(rows))
-    print(f"      Running {len(rows)} one-candidate pair-analysis LLM call(s), "
+    emit(f"      Running {len(rows)} one-candidate pair-analysis LLM call(s), "
           f"parallelism={workers}.")
 
     def analyze_one(row) -> tuple[str, dict]:
@@ -284,7 +292,7 @@ def run_clearframe_pipeline(
             analysis = chomsky_pair_analysis(article_text, source_analysis, row, client)
         except Exception as e:
             row_index = int(row.get("row_index", -1))
-            print(f"      [WARNING] Pair analysis failed for row {row_index}: {e}")
+            emit(f"      [WARNING] Pair analysis failed for row {row_index}: {e}")
             analysis = {
                 "row_index": row_index,
                 "article_reference": {
@@ -323,16 +331,16 @@ def run_clearframe_pipeline(
                         and answer["comparison_article"].get("applies"))
                 )
             ]
-            print(f"\n      [done] {domain} (row {int(analysis.get('row_index', -1))})")
+            emit(f"\n      [done] {domain} (row {int(analysis.get('row_index', -1))})")
             if populated:
-                print(f"           Extracted observations: {', '.join(populated)}")
+                emit(f"           Extracted observations: {', '.join(populated)}")
             else:
-                print("           Extracted observations: none.")
+                emit("           Extracted observations: none.")
 
     pair_analyses.sort(key=lambda pa: int(pa.get("row_index", 0)))
 
     # Stage 9: Category synthesis, display, and debug output.
-    print(f"\n[9/9] Synthesising category paragraphs from {len(pair_analyses)} pair extraction(s)...")
+    emit(f"\n[9/9] Synthesising category paragraphs from {len(pair_analyses)} pair extraction(s)...")
     synthesis = synthesize_category_paragraphs(
         pair_analyses, article_text, client,
         source_reference={
@@ -340,41 +348,42 @@ def run_clearframe_pipeline(
             "source_country": plan["original_source_country"], "role": "source",
         },
     )
-    print(f"      Produced {len(synthesis.get('categories', {}))} category paragraph(s) "
+    emit(f"      Produced {len(synthesis.get('categories', {}))} category paragraph(s) "
           "and one concise overall summary.")
 
-    print("      Displaying category results and writing debug dump...")
-    print_user_results(synthesis)
-    print_dev_results(diverse_df, pair_analyses)
+    if not progress:
+        print("      Displaying category results and writing debug dump...")
+        print_user_results(synthesis)
+        print_dev_results(diverse_df, pair_analyses)
 
-    dump_path = dump_debug_run({
-        "timestamp":       datetime.now(timezone.utc).isoformat(),
-        "source_url":      source_url,
-        "source_title":    source_title,
-        "plan":            plan,
-        "query":           query,
-        "article_type":    article_type,
-        "gate_results":    gate_results,
-        "near_duplicate_clusters": duplicate_clusters,
-        "fetched_text_metadata": [
-            {"row_index": int(r["row_index"]), "domain": str(r.get("domain", "")),
-             "url": str(r.get("url", "")), "sourcecountry": str(r.get("sourcecountry", "")),
-             "query_country": str(r.get("query_country", "")),
-             "is_local": bool(r.get("is_local", False)),
-             "text_length": len(str(r.get("article_text", "")))}
-            for _, r in fulltext_df.iterrows()
-        ],
-        "selected_article_metadata": [
-            {"row_index": int(r["row_index"]), "domain": str(r.get("domain", "")),
-             "url": str(r.get("url", "")), "sourcecountry": str(r.get("sourcecountry", ""))}
-            for _, r in diverse_df.iterrows()
-        ],
-        "source_analysis": source_analysis,
-        "pair_analyses":   pair_analyses,
-        "synthesis": synthesis,
-    })
-    if dump_path:
-        print(f"\n  [DEV] Full run dumped to: {dump_path}")
+        dump_path = dump_debug_run({
+            "timestamp":       datetime.now(timezone.utc).isoformat(),
+            "source_url":      source_url,
+            "source_title":    source_title,
+            "plan":            plan,
+            "query":           query,
+            "article_type":    article_type,
+            "gate_results":    gate_results,
+            "near_duplicate_clusters": duplicate_clusters,
+            "fetched_text_metadata": [
+                {"row_index": int(r["row_index"]), "domain": str(r.get("domain", "")),
+                 "url": str(r.get("url", "")), "sourcecountry": str(r.get("sourcecountry", "")),
+                 "query_country": str(r.get("query_country", "")),
+                 "is_local": bool(r.get("is_local", False)),
+                 "text_length": len(str(r.get("article_text", "")))}
+                for _, r in fulltext_df.iterrows()
+            ],
+            "selected_article_metadata": [
+                {"row_index": int(r["row_index"]), "domain": str(r.get("domain", "")),
+                 "url": str(r.get("url", "")), "sourcecountry": str(r.get("sourcecountry", ""))}
+                for _, r in diverse_df.iterrows()
+            ],
+            "source_analysis": source_analysis,
+            "pair_analyses":   pair_analyses,
+            "synthesis": synthesis,
+        })
+        if dump_path:
+            print(f"\n  [DEV] Full run dumped to: {dump_path}")
 
     return {
         "source_url":      source_url,

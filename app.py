@@ -1,23 +1,4 @@
-﻿"""
-ClearFrame â€” local web back end
-===============================
-A small HTTP + SSE backend over run.py's pipeline:
-
-  1. Serves the web app and its latest saved results.
-  2. Runs the pipeline on /run and STREAMS its terminal output to the browser,
-     line by line, then a structured summary and expandable category details.
-  3. Generates alternate result views and streams country discussion rounds.
-
-The front end lives entirely in ./static â€” no markup, CSS, or JS in this file.
-
-Run:
-    ./venv/bin/python app.py
-    # then open http://localhost:8000
-
-Only the Python standard library is used here, so there is nothing to install
-beyond what run.py already needs. One run streams at a time (this is a local
-debugging tool, not a multi-user server), guarded by a lock.
-"""
+﻿"""ClearFrame website and authenticated extension API."""
 
 import base64
 import errno
@@ -27,9 +8,11 @@ import mimetypes
 import os
 import queue
 import socket
-import sys
+import re
+import hashlib
 import threading
-import traceback
+from functools import lru_cache
+from clearframe.jobs import Service, RequestError, article_input
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -58,38 +41,33 @@ AUTH_PASSWORD = os.environ.get("CLEARFRAME_PASSWORD", "")
 # Directory holding the front end (index.html, style.css, app.js).
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
-# The latest successful Results-tab payload. This intentionally uses one fixed
-# filename so a new run replaces the previous run instead of accumulating files.
+# Local legacy file export. Hosted jobs use private IDs and never update these files.
 RESULTS_JSON_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results.json")
 RESULTS_HTML_PATH = REPORT_PATH
 
-# Only one pipeline run streams at a time. Redirecting sys.stdout is process
-# global, so serialising runs keeps two concurrent runs from interleaving lines.
-_run_lock = threading.Lock()
+
+@lru_cache(maxsize=1)
+def service():
+    def automatic(generate, timeout):
+        def run(data, meter):
+            with OpenAI(api_key=os.environ["OPENAI_API_KEY"], timeout=timeout, max_retries=0) as client:
+                client._clearframe_meter = meter
+                return generate(data, client)
+        return run
+
+    return Service(generators={
+        "perspective_map": automatic(generate_perspective_map, 90),
+        "meme_view": automatic(generate_meme_view, 90),
+        "comic_view": automatic(generate_comic_view, 180),
+    })
 
 
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# STDOUT CAPTURE
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-class QueueWriter:
-    """A stdout stand-in that pushes each completed line onto a queue."""
-
-    def __init__(self, q: "queue.Queue[str]"):
-        self.q = q
-        self._buf = ""
-
-    def write(self, s: str) -> int:
-        self._buf += s
-        while "\n" in self._buf:
-            line, self._buf = self._buf.split("\n", 1)
-            self.q.put(line)
-        return len(s)
-
-    def flush(self) -> None:
-        if self._buf:
-            self.q.put(self._buf)
-            self._buf = ""
+def analyze(article, progress, meter):
+    with OpenAI(api_key=os.environ["OPENAI_API_KEY"]) as client:
+        client._clearframe_meter = meter
+        result = run_clearframe_pipeline(article["url"], article=article.get("article"),
+                                         progress=progress, client=client)
+        return _summarize_result(result)
 
 
 def _summarize_result(result: dict) -> dict:
@@ -255,84 +233,34 @@ def _strip_source_from_pair_extractions(pair_analyses) -> list[dict]:
     return stripped
 
 
-def stream_pipeline(url: str, api_key: str, sink: "queue.Queue[dict]") -> None:
-    """Run the pipeline, forwarding every printed line to `sink` as an event.
-
-    `api_key` is the caller's own OpenAI key â€” each visitor brings their own, so
-    runs bill the visitor, not the host. It is passed straight to the pipeline
-    and never stored or logged.
-
-    Events pushed to the sink are dicts with a `type`:
-      {"type": "line",   "text": str}     one line of terminal output
-      {"type": "result", "data": dict}    structured summary for the Results tab
-      {"type": "error",  "text": str}     the run raised
-      {"type": "done"}                     stream complete
-    """
-    line_q: "queue.Queue[str]" = queue.Queue()
-    holder: dict = {}
-
-    def worker():
-        writer = QueueWriter(line_q)
-        old_stdout = sys.stdout
-        sys.stdout = writer
-        try:
-            holder["result"] = run_clearframe_pipeline(source_url=url, api_key=api_key)
-        except Exception as e:  # surfaced to the browser, not swallowed
-            holder["error"] = f"{e.__class__.__name__}: {e}"
-            holder["traceback"] = traceback.format_exc()
-        finally:
-            writer.flush()
-            sys.stdout = old_stdout
-            line_q.put(None)  # sentinel: worker finished
-
-    t = threading.Thread(target=worker, daemon=True)
-    t.start()
-
-    while True:
-        line = line_q.get()
-        if line is None:
-            break
-        sink.put({"type": "line", "text": line})
-
-    if "error" in holder:
-        sink.put({"type": "line", "text": ""})
-        sink.put({"type": "line", "text": "â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ PIPELINE ERROR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€"})
-        for tb_line in (holder.get("traceback", "")).splitlines():
-            sink.put({"type": "line", "text": tb_line})
-        sink.put({"type": "error", "text": holder["error"]})
-    else:
-        result_summary = _summarize_result(holder.get("result", {}))
-        try:
-            _write_results_json(result_summary)
-        except OSError:
-            sink.put({"type": "line", "text": "Could not save a local copy. Your results are still available in this page."})
-        sink.put({"type": "result", "data": result_summary})
-
-    sink.put({"type": "done"})
-
-
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-# HTTP HANDLER
-# â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
 class Handler(BaseHTTPRequestHandler):
     # Quieter logging â€” the pipeline's own output is what matters.
     def log_message(self, fmt, *args):
         pass
 
     def _authorized(self) -> bool:
-        """True if auth is disabled or the request's Basic-Auth password matches."""
+        self.owner = "local"
         if not AUTH_PASSWORD:
-            return True
+            host = self.headers.get("Host", "").split(":")[0].lower()
+            return HOST in ("localhost", "127.0.0.1") and host in ("localhost", "127.0.0.1")
         header = self.headers.get("Authorization", "")
         if not header.startswith("Basic "):
             return False
         try:
-            decoded = base64.b64decode(header[len("Basic "):]).decode("utf-8")
-        except Exception:
+            password = base64.b64decode(header[6:], validate=True).partition(b":")[2]
+        except ValueError:
             return False
-        _, _, password = decoded.partition(":")
-        return hmac.compare_digest(password, AUTH_PASSWORD)
+        credentials = [AUTH_PASSWORD] + os.getenv("CLEARFRAME_INVITES", "").split(",")
+        if not password or not any(hmac.compare_digest(password, p.encode()) for p in credentials):
+            return False
+        self.owner = hashlib.sha256(password).hexdigest()
+        return True
+
+    def end_headers(self):
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
 
     def _require_auth(self):
         """Send a 401 that makes the browser prompt for the shared password."""
@@ -346,12 +274,31 @@ class Handler(BaseHTTPRequestHandler):
             self._require_auth()
             return
         parsed = urlparse(self.path)
-        if parsed.path in {"/", "/results", "/results/"}:
+        path = parsed.path
+        match = re.fullmatch(r"/api/(jobs|reports)/([a-f0-9]{48})(/quick)?", path)
+        if path in {"/", "/results", "/results/"} or re.fullmatch(r"/results/[a-f0-9]{48}", path):
             self._send_static("index.html")
-        elif parsed.path == "/api/results":
+        elif match:
+            kind, rid, quick = match.groups()
+            try:
+                job = service().get(self.owner, rid)
+                if kind == "jobs":
+                    self._send_json({"status": job["status"], "step": job.get("step"),
+                                     "lines": job.get("lines", []), "pending_views": job["pending_views"]})
+                elif job["status"] != "complete":
+                    self._send_json({"error": "Report unavailable."}, 409)
+                else:
+                    self._send_json(job["quick"] if quick else service().report(rid))
+            except RequestError as exc:
+                self._send_json({"error": str(exc)}, exc.status)
+            except Exception:
+                self._send_json({"error": "Report storage is unavailable."}, 503)
+        elif path == "/api/results" and self.owner == "local":
             self._send_saved_results()
-        elif parsed.path.startswith("/static/"):
-            self._send_static(parsed.path[len("/static/"):])
+        elif path in ("/static/progress.js", "/static/progress.css", "/static/history.js", "/static/history.css"):
+            self._send_static(path.split("/")[-1], os.path.join(os.path.dirname(STATIC_DIR), "extension"))
+        elif path.startswith("/static/"):
+            self._send_static(path[len("/static/"):])
         else:
             self.send_error(404, "Not found")
 
@@ -359,60 +306,64 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             self._require_auth()
             return
-        parsed = urlparse(self.path)
-        if parsed.path == "/run":
-            self._handle_run(self._read_json_body())
-        elif parsed.path in {"/memes", "/perspectives", "/comic"}:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = 0
-            if length > 1_000_000:
-                self._send_json({"error": "This results file is too large to generate a view."}, 413)
-            else:
-                body = self._read_json_body()
-                if parsed.path == "/perspectives":
-                    self._handle_perspectives(body)
-                elif parsed.path == "/comic":
-                    self._handle_comic(body)
-                else:
-                    self._handle_memes(body)
-        else:
-            self.send_error(404, "Not found")
-
-    def _read_json_body(self) -> dict:
-        """Parse the request body as JSON, returning {} on any problem.
-
-        The body carries the visitor's URL and their own OpenAI key. It goes in
-        a POST body (not the URL query) precisely so the key never lands in
-        access logs or browser history.
-        """
+        path = urlparse(self.path).path
+        handlers = {"/memes": self._handle_memes, "/perspectives": self._handle_perspectives,
+                    "/comic": self._handle_comic}
+        if path not in handlers and path not in ("/run", "/api/analyze", "/api/reports/delete"):
+            return self._send_json({"error": "Unknown endpoint."}, 404)
+        if self.headers.get_content_type() != "application/json":
+            return self._send_json({"error": "Expected JSON."}, 415)
         try:
             length = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            return {}
-        if length <= 0:
-            return {}
+            if not 0 < length <= 1_000_000:
+                return self._send_json({"error": "Invalid request size."}, 413)
+            body = json.loads(self.rfile.read(length).decode())
+            if not isinstance(body, dict) or "api_key" in body:
+                raise ValueError()
+        except (ValueError, RecursionError):
+            return self._send_json({"error": "Invalid request."}, 400)
         try:
-            body = json.loads(self.rfile.read(length).decode("utf-8"))
-            return body if isinstance(body, dict) else {}
+            if path == "/api/reports/delete":
+                if body.get("confirm") is not True:
+                    raise RequestError("Confirm deletion of all your analyses.")
+                return self._send_json({"deleted": service().delete_reports(self.owner)})
+            if not os.getenv("OPENAI_API_KEY", "").strip():
+                return self._send_json({"error": "The server needs an OpenAI key."}, 503)
+            if path in handlers:
+                service().reserve(self.owner, "extras")
+                try:
+                    handlers[path](body)
+                finally:
+                    service().release(self.owner)
+            else:
+                article = article_input(body, path == "/api/analyze")
+                if path == "/run":
+                    self._handle_run(article)
+                else:
+                    rid = service().submit(self.owner, article, analyze)
+                    self._send_json({"job_id": rid}, 202)
+        except RequestError as exc:
+            self._send_json({"error": str(exc)}, exc.status)
+        except (BrokenPipeError, ConnectionResetError):
+            return
         except Exception:
-            return {}
+            self._send_json({"error": "Service unavailable. Check server configuration."}, 503)
 
-    def _send_static(self, rel_path: str):
-        """Serve a file from ./static, guarding against path traversal."""
+    def _send_static(self, rel_path: str, root=STATIC_DIR):
+        """Serve a file from an approved directory, guarding against path traversal."""
         safe = os.path.normpath(rel_path).lstrip("/\\")
-        full = os.path.join(STATIC_DIR, safe)
-        if not full.startswith(STATIC_DIR) or not os.path.isfile(full):
+        full = os.path.realpath(os.path.join(root, safe))
+        if not full.startswith(root + os.sep) or not os.path.isfile(full):
             self.send_error(404, "Not found")
             return
-        ctype = mimetypes.guess_type(full)[0] or "application/octet-stream"
+        ctype = "text/javascript" if full.endswith(".js") else mimetypes.guess_type(full)[0] or "application/octet-stream"
         if ctype.startswith("text/"):
             ctype += "; charset=utf-8"
         with open(full, "rb") as f:
             data = f.read()
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -446,10 +397,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
 
     def _handle_memes(self, body):
-        api_key = body.get("api_key")
-        if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to make memes."}, 400)
-            return
+        api_key = os.environ["OPENAI_API_KEY"]
         data = body.get("results")
         try:
             prepared = prepare_meme_input(data)
@@ -460,33 +408,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             with OpenAI(api_key=api_key.strip(), timeout=90, max_retries=0) as client:
+                client._clearframe_meter = service().meter(self.owner)
                 view = generate_meme_view(data, client)
         except Exception:
             # Upstream exceptions can contain credentials or request details.
-            self._send_json({"error": "Could not make memes. Check your OpenAI key and account, then try again. Your full results are still available."}, 502)
+            self._send_json({"error": "Could not make memes. Please try again later. Your full results are still available."}, 502)
             return
         self._send_json({"meme_view": view})
 
     def _handle_comic(self, body):
-        api_key = body.get("api_key")
-        if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to make a comic."}, 400)
-            return
+        api_key = os.environ["OPENAI_API_KEY"]
         try:
             with OpenAI(api_key=api_key.strip(), timeout=180, max_retries=0) as client:
+                client._clearframe_meter = service().meter(self.owner)
                 view = generate_comic_view(body.get("results") or {}, client)
         except Exception:
-            self._send_json({"error": "Could not make the comic. Check your connection and OpenAI key, then try again."}, 502)
+            self._send_json({"error": "Could not make the comic. Check your connection, then try again."}, 502)
             return
         self._send_json({"comic_view": view})
 
     def _handle_perspectives(self, body):
-        api_key = body.get("api_key")
-        if not isinstance(api_key, str) or not api_key.strip():
-            self._send_json({"error": "Enter your OpenAI key to generate the conversation."}, 400)
-            return
+        api_key = os.environ["OPENAI_API_KEY"]
         try:
             with OpenAI(api_key=api_key.strip(), timeout=90, max_retries=0) as client:
+                client._clearframe_meter = service().meter(self.owner)
                 perspective_map = generate_perspective_map(body.get("results"), client)
         except ConversationInputError as error:
             self._send_json({"error": str(error)}, 400)
@@ -495,7 +440,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"error": "These results do not contain readable article information for the conversation."}, 400)
             return
         except Exception:
-            self._send_json({"error": "Could not generate the conversation. Check your connection and OpenAI key, then try again."}, 502)
+            self._send_json({"error": "Could not generate the conversation. Check your connection, then try again."}, 502)
             return
         self._send_json({"perspective_map": perspective_map})
 
@@ -504,46 +449,23 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(payload)
         self.wfile.flush()
 
-    def _handle_run(self, body: dict):
-        url = str(body.get("url", "")).strip()
-        api_key = str(body.get("api_key", "")).strip()
+    def _handle_run(self, article):
+        events = queue.Queue()
+        service().submit(self.owner, article, analyze, events)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
-
-        if not url:
-            self._sse({"type": "error", "text": "No URL provided."})
-            self._sse({"type": "done"})
-            return
-
-        if not api_key:
-            self._sse({"type": "error",
-                       "text": "No OpenAI API key provided. Enter your own key above to run."})
-            self._sse({"type": "done"})
-            return
-
-        if not _run_lock.acquire(blocking=False):
-            self._sse({"type": "error",
-                       "text": "Another run is in progress. Wait for it to finish."})
-            self._sse({"type": "done"})
-            return
-
-        sink: "queue.Queue[dict]" = queue.Queue()
-        producer = threading.Thread(target=stream_pipeline, args=(url, api_key, sink), daemon=True)
-        producer.start()
-        try:
-            while True:
-                event = sink.get()
-                try:
-                    self._sse(event)
-                except (BrokenPipeError, ConnectionResetError):
-                    break  # browser navigated away / closed the tab
-                if event.get("type") == "done":
-                    break
-        finally:
-            _run_lock.release()
+        while True:
+            try:
+                event = events.get(timeout=15)
+            except queue.Empty:
+                self._sse({"type": "heartbeat"})
+                continue
+            self._sse(event)
+            if event["type"] in ("result", "error"):
+                self._sse({"type": "done"})
+                return
 
 
 class ClearFrameHTTPServer(ThreadingHTTPServer):
@@ -557,6 +479,9 @@ class ClearFrameHTTPServer(ThreadingHTTPServer):
 
 
 def main():
+    if HOST not in ("127.0.0.1", "localhost") and not AUTH_PASSWORD:
+        raise SystemExit("Set CLEARFRAME_PASSWORD before exposing this service.")
+    service()
     try:
         server = ClearFrameHTTPServer((HOST, PORT), Handler)
     except OSError as e:

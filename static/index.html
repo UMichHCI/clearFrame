@@ -6,6 +6,8 @@
 <meta name="description" content="Compare news coverage to see what one article leaves out.">
 <title>ClearFrame — Compare news articles</title>
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/progress.css">
+<link rel="stylesheet" href="/static/history.css">
 </head>
 <body>
 <a class="skip-link" href="#main">Skip to comparison</a>
@@ -24,17 +26,15 @@
     <form id="form" class="comparison-form">
       <label for="url">Article link</label>
       <input id="url" type="url" placeholder="https://example.com/article" autocomplete="url" required>
-      <div class="key-label"><label for="apiKey">OpenAI API key</label><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Get a key &#8599;</a></div>
-      <input id="apiKey" type="password" placeholder="sk-&hellip;" autocomplete="off" spellcheck="false" required aria-describedby="keyHint">
-      <label class="remember"><input id="remember" type="checkbox"> Remember key on this device</label>
       <button id="go" type="submit">Compare articles <span aria-hidden="true">&rarr;</span></button>
-      <p class="field-note" id="keyHint">Each comparison is billed to your OpenAI account.</p>
+      <p class="field-note">ClearFrame uses OpenAI to compare articles and generate a conversation, comic and memes. Reports are available for 30 days.</p>
     </form>
     <div id="resultsImport" class="results-import">
       <input id="resultsFile" class="file-input" type="file" accept=".json,application/json" aria-describedby="resultsFileHint importStatus">
       <label for="resultsFile">Open saved results</label>
-      <p id="resultsFileHint">Open a ClearFrame JSON file on this device. No key needed.</p>
+      <p id="resultsFileHint">Open a ClearFrame JSON file on this device.</p>
       <p id="importStatus" class="import-status" role="status" aria-live="polite" hidden></p>
+      <button id="deleteHistory" type="button" aria-haspopup="dialog">Delete all analyses</button>
     </div>
   </section>
   <div id="reader" hidden>
@@ -52,8 +52,8 @@
     <div class="view-nav" id="resultsBar" hidden>
       <div class="status" role="status" aria-live="polite"><span class="dot" id="dot"></span><span id="statusText"></span></div>
       <div class="toolbar" id="resultsTools" hidden>
-        <button id="regenerateMemes" hidden title="Makes a new set using your OpenAI account">Regenerate memes</button>
-        <button id="regeneratePerspectives" hidden title="Uses your OpenAI account to regenerate the conversation">Regenerate conversation</button>
+        <button id="regenerateMemes" hidden title="Makes a new set using OpenAI">Regenerate memes</button>
+        <button id="regeneratePerspectives" hidden title="Uses OpenAI to regenerate the conversation">Regenerate conversation</button>
         <details class="export-options">
           <summary>Export</summary>
           <div class="export-list">
@@ -71,6 +71,8 @@
 <script src="/static/comic.js"></script>
 <script src="/static/world-map.js"></script>
 <script src="/static/perspectives.js"></script>
+<script src="/static/progress.js"></script>
+<script src="/static/history.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

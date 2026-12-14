@@ -1,0 +1,26 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#faf8f3;color:#272c27;font:15px/1.5 system-ui,sans-serif;overflow-wrap:anywhere}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #d1d6cb;padding:16px 20px}
+header strong,h1{font:700 25px/1.2 Georgia,serif;letter-spacing:-.6px}
+main,form{padding:22px 20px}
+form{background:#edf0e9}
+h1{margin:8px 0 16px}
+h2{font-size:15px;margin:24px 0 8px}
+h3{font:700 19px/1.25 Georgia,serif;border-top:1px solid #d1d6cb;padding-top:16px;margin-bottom:5px}
+p{margin:4px 0 18px}
+#findings p{font:17px/1.55 Georgia,serif}
+small,#counts{display:block;color:#57645f;font-size:13px}
+#source{color:#196251}
+button,a,input{font:inherit;border-radius:6px;padding:11px 12px;display:block;width:100%;margin:8px 0 14px}
+button,a{background:#165f50;color:white;border:none;cursor:pointer;text-align:center;font-weight:600;text-decoration:none}
+button:disabled{opacity:.6}
+button:hover,a:hover{background:#124639}
+#settings,#reset{background:none;color:#165f50;font-size:13px;margin:0}
+#settings{padding:6px;width:auto}
+input{border:1px solid #9faba3}
+.progress-card{--surface:#fffefa;--ink:#242722;--muted:#64675f;--rule:#d9dbd2;--accent:#76392f;--serif:Georgia,"Times New Roman",serif;--sans:"Segoe UI",Arial,sans-serif;color:var(--ink);font:14px/1.6 var(--sans)}
+.progress-card #copyLog{width:auto}
+.progress-card #progressSteps small{font-size:smaller}
+#status{color:#844629;font-size:14px}
+#status:empty{display:none}

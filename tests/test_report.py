@@ -2,12 +2,11 @@ from html import escape
 from html.parser import HTMLParser
 import json
 from pathlib import Path
-import queue
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from app import stream_pipeline
+from app import _summarize_result, _write_results_json
 from clearframe.report import render_results_html, write_results_html
 
 
@@ -21,7 +20,7 @@ class TextReader(HTMLParser):
 
 
 class ReportTests(unittest.TestCase):
-    def test_completed_web_runs_replace_json_and_html_with_matching_results(self):
+    def test_local_export_replaces_json_and_html_with_matching_results(self):
         with tempfile.TemporaryDirectory() as directory:
             json_path = Path(directory) / "results.json"
             html_path = Path(directory) / "results-preview.html"
@@ -37,9 +36,7 @@ class ReportTests(unittest.TestCase):
                         "synthesis": {"summary": summary, "categories": {}},
                         "stop_reason": stop,
                     }
-                    sink = queue.Queue()
-                    with patch("app.run_clearframe_pipeline", return_value=raw_result):
-                        stream_pipeline("https://source.example/story", "test-key", sink)
+                    _write_results_json(_summarize_result(raw_result))
                     stored = json.loads(json_path.read_text(encoding="utf-8"))
                     html = html_path.read_text(encoding="utf-8")
                     self.assertIn(headline, html)

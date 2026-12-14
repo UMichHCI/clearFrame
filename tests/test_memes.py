@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-import queue
+import os
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -148,16 +148,17 @@ class MemeGenerationTests(unittest.TestCase):
                 generate_meme_view(data, Mock())
         chat.assert_not_called()
 
-    def test_an_unwritable_export_does_not_hide_completed_results(self):
-        sink = queue.Queue()
-        with patch("app.run_clearframe_pipeline", return_value={"synthesis": {"summary": "Finished", "categories": {}}}), patch("app._write_results_json", side_effect=OSError("read-only")):
-            app.stream_pipeline("https://example.org", "test-key", sink)
-        events = list(sink.queue)
-        self.assertEqual([event["type"] for event in events][-2:], ["result", "done"])
-        self.assertEqual(events[-2]["data"]["summary"], "Finished")
-
-
+@patch.dict(os.environ, {"OPENAI_API_KEY": "server-key"})
 class MemeEndpointTests(unittest.TestCase):
+    def setUp(self):
+        from clearframe.storage import LocalStore
+        from clearframe.jobs import Service
+        store = LocalStore(":memory:")
+        self.addCleanup(store.db.close)
+        service = patch("app.service", return_value=Service(store))
+        service.start()
+        self.addCleanup(service.stop)
+
     @classmethod
     def setUpClass(cls):
         cls.server = app.ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
@@ -181,15 +182,15 @@ class MemeEndpointTests(unittest.TestCase):
     @patch("app.AUTH_PASSWORD", "")
     @patch("app.OpenAI")
     @patch("app.generate_meme_view")
-    def test_endpoint_uses_callers_key_without_writing_results(self, generate, client):
+    def test_endpoint_uses_server_key_without_writing_results(self, generate, client):
         view = validate_meme_view(response_for(), prepare_meme_input(RESULTS))
         generate.return_value = view
         with patch("app._write_results_json") as write:
-            status, payload, headers = self.post({"api_key": "visitor-key", "results": RESULTS})
+            status, payload, headers = self.post({"results": RESULTS})
         self.assertEqual(status, 200)
         self.assertEqual(payload["meme_view"], view)
         self.assertEqual(headers["Cache-Control"], "no-store")
-        client.assert_called_once_with(api_key="visitor-key", timeout=90, max_retries=0)
+        client.assert_called_once_with(api_key="server-key", timeout=90, max_retries=0)
         self.assertEqual(generate.call_args.args[0], RESULTS)
         write.assert_not_called()
 
@@ -206,7 +207,7 @@ class MemeEndpointTests(unittest.TestCase):
     @patch("app.OpenAI")
     @patch("app.generate_meme_view", side_effect=RuntimeError("secret visitor-key"))
     def test_upstream_failure_does_not_echo_credentials(self, generate, client):
-        status, payload, _ = self.post({"api_key": "visitor-key", "results": RESULTS})
+        status, payload, _ = self.post({"results": RESULTS})
         self.assertEqual(status, 502)
         self.assertNotIn("visitor-key", json.dumps(payload))
 

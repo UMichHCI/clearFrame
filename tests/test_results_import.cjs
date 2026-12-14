@@ -18,12 +18,13 @@ function createPage(overrides = {}) {
   };
   const context = vm.createContext({
     URL, AbortController, TextDecoder,
-    document: { querySelector: node },
+    document: { querySelector: node }, setupHistoryDeletion() {},
     localStorage: { getItem() { throw new Error('Storage unavailable'); } },
     fetch() { throw new Error('Opening results must not make network requests'); },
     ...overrides,
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/memes.js'), 'utf8'), context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../extension/progress.js'), 'utf8'), context);
   vm.runInContext(source, context);
   return { context, node, evaluate: code => vm.runInContext(code, context) };
 }
@@ -77,7 +78,6 @@ test('imports a results snapshot without storage or network access, changing onl
   assert.doesNotMatch(node('#results').innerHTML, /Not imported/);
   assert.deepEqual(JSON.parse(evaluate('JSON.stringify(exportResults(latestResults).llm_analysis)')), withDetails.llm_analysis);
   assert.equal(node('#url').value, 'https://unchanged.example');
-  assert.equal(node('#apiKey').value, 'unchanged-key');
   assert.equal(node('#importStatus').dataset.state, '');
   assert.match(node('#importStatus').textContent, /Opened results.json/);
 });
@@ -304,7 +304,7 @@ test('regeneration requests fresh captions instead of redisplaying the saved set
   mockRenderer(context);
   await context.importResultsFile(file({ ...snapshot, meme_view: memeView() }));
   await new Promise(resolve => setImmediate(resolve));
-  await context.generateMemes({ apiKey: 'key', regenerate: true });
+  await context.generateMemes({ regenerate: true });
   assert.equal(calls, 1);
   assert.equal(evaluate('latestResults.meme_view.version'), 2);
 });
@@ -328,10 +328,10 @@ test('generation sends analysis text only and switching report formats makes no 
   } });
   mockRenderer(context);
   await context.importResultsFile(file({ ...snapshot, llm_analysis: { private: 'raw details' } }));
-  await context.generateMemes({ apiKey: 'visitor-key' });
+  await context.generateMemes();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, '/memes');
-  assert.equal(calls[0].body.api_key, 'visitor-key');
+  assert.equal(calls[0].body.api_key, undefined);
   assert.equal(calls[0].body.results.summary, snapshot.summary);
   assert.equal(calls[0].body.results.llm_analysis, undefined);
   assert.equal(calls[0].body.results.analysis_articles, undefined);
@@ -339,21 +339,18 @@ test('generation sends analysis text only and switching report formats makes no 
   context.showSectionMode('low'); context.showSectionMode('high');
   assert.equal(node('#overview-high').hidden, false);
   assert.equal(node('#report-sections').hidden, false);
-  await context.generateMemes({ apiKey: 'visitor-key' });
+  await context.generateMemes();
   assert.equal(calls.length, 1);
   assert.equal(node('#overview-generate-memes').disabled, false);
 });
 
-test('generation failures and missing keys keep full results readable', async () => {
+test('generation failures keep full results readable', async () => {
   let calls = 0;
   const { context, node, evaluate } = createPage({ fetch: async () => {
     calls++; return { ok: false, json: async () => ({ error: 'Unavailable' }) };
   } });
   await context.importResultsFile(file(snapshot));
   await context.generateMemes();
-  assert.equal(calls, 0);
-  assert.match(node('#overview-meme-status').textContent, /Enter your OpenAI key/);
-  await context.generateMemes({ apiKey: 'key' });
   assert.equal(calls, 1);
   assert.equal(evaluate('memeState'), 'error');
   assert.match(node('#results').innerHTML, /A comparison summary/);
@@ -364,7 +361,7 @@ test('a late generation cannot overwrite a newly uploaded comparison', async () 
   const { context, node, evaluate } = createPage({ fetch: () => new Promise(resolve => { finish = resolve; }) });
   mockRenderer(context);
   await context.importResultsFile(file(snapshot));
-  const pending = context.generateMemes({ apiKey: 'key' });
+  const pending = context.generateMemes();
   await context.importResultsFile(file({ ...snapshot, summary: 'New comparison' }, 'new.json'));
   finish({ ok: true, json: async () => ({ meme_view: memeView() }) });
   await pending;
@@ -379,7 +376,7 @@ test('an old map server prompts a restart and preserves the comparison', async (
     json: async () => ({ perspective_map: { version: 2, perspectives: [] } }),
   }) });
   await context.importResultsFile(file(snapshot));
-  await context.generatePerspectiveMap({ apiKey: 'key' });
+  await context.generatePerspectiveMap();
   assert.equal(evaluate('perspectiveState'), 'error');
   assert.match(node('#perspectiveStatus').textContent, /older version.*Restart app\.py/);
   assert.match(node('#results').innerHTML, /A comparison summary/);
@@ -414,7 +411,7 @@ test('report format survives asynchronous meme loading', async () => {
   mockRenderer(context);
   await context.importResultsFile(file(snapshot));
   context.showSectionMode('low');
-  const pending = context.generateMemes({ apiKey: 'key' });
+  const pending = context.generateMemes();
   context.showSectionMode('high');
   finish({ ok: true, json: async () => ({ meme_view: memeView() }) });
   await pending;
@@ -488,4 +485,36 @@ test('no matching articles is distinct from a GDELT failure', () => {
   context.handleMsg({type: 'result', data: {stop_reason: 'No GDELT candidates matched the query.'}});
   assert.equal(node('#step-3').className, 'stopped');
   assert.equal(node('#stepStatus-3').textContent, 'No matches');
+});
+
+test('background tab updates preserve the active view and allow retry after failure', () => {
+  const {context, node, evaluate} = createPage({setTimeout() {}});
+  const report = {...snapshot, pending_views:['comic_view', 'meme_view', 'perspective_map']};
+  context.renderResults(report);
+  context.showSectionMode('low');
+  assert.equal(node('#overview-generate-memes').disabled, true);
+  assert.equal(node('#generatePerspectives').hidden, true);
+  context.finishGeneratedViews(report, {pending_views:['meme_view'], comic_view:{pages:[{}]}});
+  assert.ok(report.comic_view);
+  assert.equal(evaluate('perspectiveState'), 'error');
+  assert.equal(evaluate('memeState'), 'generating');
+  context.finishGeneratedViews(report, {});
+  assert.equal(evaluate('reportMode'), 'low');
+  assert.equal(node('#overview-generate-memes').disabled, false);
+  assert.equal(report.pending_views, undefined);
+});
+
+test('Comic renders split perspectives, silent scenes and older saved panels locally', () => {
+  const {context, node} = createPage();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../static/comic.js'), 'utf8'), context);
+  const old = {prop:'ship', prop_label:'', caption:'Earlier scene', characters:[]};
+  const panels = [old, {...old, caption:'', shot:'wide', setting:'coast'},
+    {...old, shot:'split', characters:['A','B'].map(name => ({name, pose:'point', line:''}))}];
+  const data = {comic_view:{title:'Shipping', pages:[{title:'At sea', panels}]}};
+  context.ClearFrameComic.mount({querySelector:node}, {data, onChange(){}});
+  const html = node('.comic-output').innerHTML;
+  assert.match(html, /Earlier scene/);
+  assert.match(html, /Separate perspectives/);
+  assert.match(html, /coast, ship/);
+  assert.equal(html.match(/class="comic-prop"/g).length, 4);
 });

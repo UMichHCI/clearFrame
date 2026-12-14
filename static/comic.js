@@ -28,35 +28,50 @@ globalThis.ClearFrameComic = (() => {
     raise: 'M-18 20L0 5L14-6L17-23 M-15 42L0 25L15 42',
   };
 
-  function characterArt(character, x, facing, color){
+  const settings = {
+    coast: 'M0 88H360 M0 102q15-5 30 0t30 0t30 0 M270 108q15-5 30 0t30 0t30 0 M254 63a17 17 0 1 0 34 0a17 17 0 1 0-34 0',
+    city: 'M0 116V64H24V40H62V95H101V74H135V115H233V64H268V86H290V34H330V76H360 M34 51h15m-15 11h15m252-15h18m-18 12h18',
+    home: 'M0 112H360 M25 32H107V88H25Z M66 32V88 M25 60H107 M276 109V68 M248 68H304L292 36H260Z M259 110H293',
+    office: 'M0 110H360 M34 34H126V90H34Z M44 78L62 57L87 69L112 46 M270 110V34H340V110 M270 59H340M270 84H340 M301 46H309M301 71H309M301 96H309',
+    countryside: 'M0 90Q70 40 198 98T360 84 M0 118Q225 54 360 97 M42 91V62 M22 62L42 29L62 62Z M256 93L353 125 M231 96L303 130',
+  };
+
+  function characterArt(character, x, facing, color, scale){
     const pose = Object.hasOwn(poses, character.pose) ? poses[character.pose] : poses.stand;
-    const isReader = character.name.toLowerCase() === 'reader';
-    const glasses = '<circle cx="-5" cy="-18" r="4"/><circle cx="5" cy="-18" r="4"/><path d="M-1-18H1"/>';
-    const book = '<path d="M-16 10L-6 12L-2 23L-12 21Z M-11 12L-7 21" fill="#faf8f3"/>';
-    return `<g transform="translate(${x} 85) scale(${facing} 1)">
+    return `<g transform="translate(${x} ${130 - 45 * scale}) scale(${facing * scale} ${scale})">
       <ellipse cx="0" cy="45" rx="23" ry="3" fill="${color}" opacity=".15" stroke="none"/>
       <circle cx="0" cy="-16" r="13" fill="#faf8f3"/>
       <path d="M0-3V25 ${pose}"/>
-      <path d="M-6-18h.2 M5-18h.2" stroke-width="2.5"/><path d="M-3-12q3 3 6 0" stroke-width="1.4"/>
-      ${isReader ? glasses + book : `<circle cx="0" cy="8" r="3.5" fill="${color}" stroke="none"/>`}
+      <path d="M-6-18h.2 M5-18h.2" stroke-width="2.5"/><path d="M-3-12h6" stroke-width="1.4"/>
+      <circle cx="0" cy="8" r="3.5" fill="${color}" stroke="none"/>
     </g>`;
   }
 
   function renderPanel(panel, colors){
     const palette = ['#477181', '#8e5737', '#61754b', '#765e87', '#977636', '#9b5560'];
     const cast = panel.characters;
+    const split = panel.shot === 'split' && cast.length === 2;
+    const scale = panel.shot === 'wide' ? .75 : panel.shot === 'close' ? 1.38 : 1;
+    const prop = Object.hasOwn(props, panel.prop) ? props[panel.prop] : '';
+    const setting = Object.hasOwn(settings, panel.setting) ? settings[panel.setting] : '';
     const drawing = cast.map((character, index) => {
       if (!colors.has(character.name)) colors.set(character.name, palette[colors.size % palette.length]);
-      const x = cast.length > 1 ? 70 + index * 220 / (cast.length - 1) : 78;
-      return characterArt(character, x, index === 0 ? 1 : -1, colors.get(character.name));
+      const x = split ? [45, 315][index] : cast.length > 1 ? [65, 295][index] : prop ? 105 : 180;
+      return characterArt(character, x, index === 0 ? 1 : -1, colors.get(character.name), scale);
     }).join('');
-    const prop = Object.hasOwn(props, panel.prop) ? props[panel.prop] : '';
+    const propScale = cast.length ? scale : Math.min(1.6, scale * 1.45);
+    const propArt = (split ? [128, 232] : [cast.length === 1 ? 245 : 180]).map(x =>
+      `<g class="comic-prop" transform="translate(${x} 82) scale(${propScale})">${prop}</g>`).join('');
     const visualDescription = cast.map(character => character.name + ' (' + character.pose + ')');
+    if (setting) visualDescription.unshift(panel.setting);
+    if (split) visualDescription.unshift('Separate perspectives');
     if (prop) visualDescription.push(panel.prop_label ? panel.prop + ' labeled ' + panel.prop_label : panel.prop);
     const artwork = `<svg class="comic-art" viewBox="0 0 360 145" role="img" aria-label="${escapeAttribute(visualDescription.join(', ') || 'Comic illustration')}" focusable="false">
       <g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <path class="comic-ground" d="M24 132Q178 128 336 132"/>
-        ${prop ? `<g class="comic-prop" transform="translate(180 83)">${prop}</g>` : ''}
+        ${setting ? `<path opacity=".18" stroke-width="1.5" d="${setting}"/>` : ''}
+        ${split ? '<path d="M180 28V138" stroke-width="3"/>' : ''}
+        ${prop ? propArt : ''}
         ${drawing}
       </g>
       ${panel.prop_label ? `<text x="180" y="20" text-anchor="middle">${escapeHtml(panel.prop_label)}</text>` : ''}
@@ -88,13 +103,15 @@ globalThis.ClearFrameComic = (() => {
 
   let dispose = () => {};
 
-  function mount(panel, {data, getApiKey, focusKey, onChange}){
+  function mount(panel, {data, onChange}){
     dispose();
     const output = panel.querySelector('.comic-output');
     const status = panel.querySelector('.comic-status');
     const button = panel.querySelector('.comic-generate');
     const note = panel.querySelector('.comic-note');
     let request = null;
+    const pending = data.pending_views?.includes('comic_view');
+    if (pending) status.textContent = 'Writing the story and laying out its panels\u2026';
 
     function showComic(comic){
       const html = render(comic);
@@ -113,20 +130,14 @@ globalThis.ClearFrameComic = (() => {
     }
 
     function updateControls(){
-      button.disabled = Boolean(request);
-      button.textContent = request ? 'Making comic…' : data.comic_view ? 'Regenerate comic' : 'Generate comic';
-      note.hidden = Boolean(request);
+      button.disabled = Boolean(request || pending);
+      button.textContent = request || pending ? 'Making comic…' : data.comic_view ? 'Regenerate comic' : 'Generate comic';
+      note.hidden = Boolean(request || pending);
       onChange();
     }
 
     button.onclick = async () => {
-      if (request) return;
-      const apiKey = getApiKey();
-      if (!apiKey){
-        status.textContent = 'Enter your OpenAI key to make a comic.';
-        focusKey();
-        return;
-      }
+      if (request || pending) return;
       const controller = new AbortController();
       request = controller;
       status.textContent = 'Writing the story and laying out its panels…';
@@ -134,7 +145,7 @@ globalThis.ClearFrameComic = (() => {
       const {summary, categories, analysis_articles, summary_supporting_articles, structural_note} = data;
       try {
         const response = await fetch('/comic', {method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({api_key:apiKey, results:{summary, categories, analysis_articles, summary_supporting_articles, structural_note}}),
+          body:JSON.stringify({results:{summary, categories, analysis_articles, summary_supporting_articles, structural_note}}),
           signal:controller.signal});
         const payload = await response.json().catch(() => ({}));
         if (controller.signal.aborted) return;

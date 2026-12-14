@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ClearFrame</title>
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="progress.css">
+  <link rel="stylesheet" href="history.css">
+</head>
+<body>
+  <header><strong>ClearFrame</strong><button id="settings" aria-expanded="false" aria-controls="setup">Settings</button></header>
+  <form hidden id="setup">
+    <label>ClearFrame server<input type="url" required id="server"></label>
+    <label>Access password<input type="password" id="password" autocomplete="off" maxlength="256"></label>
+    <small>Leave blank for local use. The password stays in this browser session.</small>
+    <button>Save settings</button>
+    <button type="button" id="deleteHistory" aria-haspopup="dialog">Delete all analyses</button>
+  </form>
+  <main>
+    <section id="start">
+      <h1>What might you be missing?</h1>
+      <p>Compare the story you’re reading with coverage from other countries.</p>
+      <button id="analyze">Analyze this article</button>
+      <small id="notice"></small>
+    </section>
+    <p role="status" id="status"></p>
+    <button id="siteAccess" hidden>Request ongoing access to this site</button>
+    <section id="report" hidden>
+      <small id="source"></small>
+      <h1 id="headline"></h1>
+      <p id="counts"></p>
+      <details id="progress" class="progress-card" hidden>
+        <summary id="progressSummary">
+          <span id="progressStatus" role="status" aria-atomic="true">
+            <span class="eyebrow">Comparison progress</span>
+            <strong id="progressTitle"></strong>
+            <span id="progressNote"></span>
+          </span>
+        </summary>
+        <ol id="progressSteps"></ol>
+        <button id="copyLog" hidden>Copy activity log</button>
+      </details>
+      <div id="findings"></div>
+      <a id="full" hidden target="_blank" rel="noopener noreferrer">View full analysis ↗</a>
+      <button id="reset">Compare another article</button>
+    </section>
+  </main>
+  <script src="api.js"></script>
+  <script src="progress.js"></script>
+  <script src="history.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

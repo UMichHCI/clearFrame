@@ -5,12 +5,9 @@ event, and compares them through the analytic categories of Herman & Chomsky's
 propaganda model (*Manufacturing Consent*, 1988) to surface what reading them
 **together** reveals that no single article shows on its own.
 
-There are two ways to run it:
-
-- **Command line** â€” `run.py`, prints a full 9-stage log to your terminal.
-- **Web UI** â€” `app.py`, a local page where you paste a URL and watch the same
-  output stream live, plus a clean "Results" view. Built for debugging and
-  validation.
+Use the [Chrome extension](docs/deployment.md) to read a quick impression
+alongside an article. The same server provides the **Web UI** for full reports
+and direct URL comparison. Run `run.py` for command-line diagnostics.
 
 ---
 
@@ -76,7 +73,7 @@ Then open **<http://localhost:8000>** in your browser, paste an article URL, and
 click **Compare articles**.
 
 - **Progress** appears above the results. Select any of the nine steps for more
-  information. Step 3 reports GDELT search retries, failures and empty searches.
+  information. Step 3 reports GDELT search failures and empty searches.
   The tracker folds up when the comparison finishes successfully. Expand it to
   review the steps or choose **Copy activity log** for troubleshooting.
 - **Results** — the main reading view, with the source headline, comparison
@@ -100,14 +97,17 @@ click **Compare articles**.
   Select it to highlight those countries, or select a marker to highlight related
   sentences and source links. Older saved reports still show their source maps and
   links when sentence-level source metadata is unavailable.
-  In the summary's **Comic** tab, choose **Generate comic** to turn the comparison
-  into a multi-page stick-figure story. One OpenAI request writes the storyboard
-  from the overview and findings. The app draws the panels, captions, and speech
+  Once a new analysis has a summary, the server starts **Conversation**, **Comic**
+  and **Memes** together. The text is immediately available. Each tab updates
+  independently and its output is saved with the report. Closing the browser
+  does not stop generation. Files opened locally do not start any requests.
+  The **Comic** tab turns the comparison into a multi-page stick-figure story. The first OpenAI request
+  plans a narrative across all findings. The second uses that plan and the original comparison to write
+  the storyboard. The app checks that both stages reference every analysis item and draws the panels, captions, and speech
   bubbles. **Save results** includes the comic so it can reopen without another
   model call.
   The **Conversation** tab opens with two sentences about what happened and what
-  is at stake, followed by one discussion of the whole comparison. After the
-  analysis finishes, one model request receives the summary, every finding, and
+  is at stake, followed by one discussion of the whole comparison. One model request receives the summary, every finding, and
   the article evidence together. The model chooses how the discussion unfolds,
   who speaks, and how often each speaker returns.
   Use **Previous** and **Next** to follow the conversation. The speech bubble
@@ -119,32 +119,29 @@ click **Compare articles**.
   **Save results** keeps the conversation available offline. Older saved transcripts
   can still be opened. **Regenerate conversation** writes one new discussion from
   the saved analysis.
-  New web
-  comparisons generate captions in the background after the
-  full results appear. The model receives analysis text and descriptions of the
+  For **Memes**, the model receives analysis text and descriptions of the
   nine bundled templates; the browser draws captions over the local images.
   A single model request writes the memes and checks their fit and clarity before
   returning one final card per summary. Fictional examples from
   unrelated topics teach dialogue and joke structure. New explanatory sentences
   use at most 20 words. Expanded templates support speaker labels, longer
   conversational captions, and a tailored conclusion for the Pam template.
-  Uploaded files without memes offer **Generate memes**, using the key in the
-  sidebar. Opening a file stays local; making memes sends its summary text and
-  supporting references to OpenAI and bills your account.
+  Opening a file stays local. Generating memes sends the summary and supporting references to OpenAI.
   **Export → Save results** downloads JSON with generated captions and any
   available analysis details, including extractions and synthesis.
   Reopening that file restores the saved views without another model call. Click a
   meme to read its full explanation in **Text**. Failed meme generation can be retried and
   leaves the full report available. **Regenerate memes** makes a fresh set for
-  existing results using your OpenAI account; older saved cards still open.
+  existing results using the server key. Older saved cards still open.
   Use **Copy full text** to copy all full explanations with linked references for
   Google Docs, or **Print / PDF** to print the selected format without the app
   controls. Printing **Text** includes collapsed findings.
 
-After each successful web run, the results are written to `results.json`,
-replacing the previous comparison. Each completed run also regenerates
-`results-preview.html`, a standalone reading copy that opens directly in a
-browser. Command-line runs regenerate the same HTML export.
+Web comparisons have separate private links at `/results/<id>`. Reports expire
+after 30 days. The default local database is `data/clearframe.sqlite`.
+The server reads `OPENAI_API_KEY` from the environment or local `.env`.
+The service owner pays for each analysis, the three automatic calls and any retries.
+See [Chrome extension and AWS deployment](docs/deployment.md) for setup and limits.
 
 Press **Ctrl+C** in the terminal to stop the server.
 
@@ -152,7 +149,7 @@ Press **Ctrl+C** in the terminal to stop the server.
 > calls. Meme generation makes one model request, with no automatic correction,
 > network, or rate-limit retries. Invalid output stops generation and
 > leaves the full report available. Reading saved memes makes no model calls.
-> Only one comparison pipeline runs at a time.
+> By default, each password allows one active request and five analyses per UTC day.
 
 ---
 

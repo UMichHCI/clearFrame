@@ -1,7 +1,6 @@
 ﻿const $ = s => document.querySelector(s);
 const resultsEl = $("#results");
 const dot = $("#dot"), statusText = $("#statusText"), goBtn = $("#go");
-const keyEl = $("#apiKey"), rememberEl = $("#remember");
 const copyResultsBtn = $("#copyResults");
 const printResultsBtn = $("#printResults");
 const resultsFileInput = $("#resultsFile");
@@ -12,7 +11,7 @@ const renderedMemes = new Set();
 let memeState = 'idle', memeError = '', memeController = null, memeRenderVersion = 0;
 let perspectiveState = 'idle', perspectiveError = '', perspectiveController = null, perspectiveVersion = 0;
 const textMaps = [];
-let running = false, rawLog = "", latestResults = null;
+let running = false, latestResults = null;
 let runGeneration = 0;
 
 const CATEGORY_TITLES = {
@@ -38,11 +37,7 @@ const CATEGORY_DESCRIPTIONS = {
   smoke_and_discrepancies: "Side issues that draw attention away from important questions, or facts the articles disagree on.",
 };
 
-// Restore a remembered key from this browser (opt-in only).
-const KEY_STORE = "clearframe.openai_key";
-let savedKey = null;
-try { savedKey = localStorage.getItem(KEY_STORE); } catch (_err) { /* Storage may be blocked. */ }
-if (savedKey){ keyEl.value = savedKey; rememberEl.checked = true; }
+try { localStorage.removeItem("clearframe.openai_key"); } catch (_) {}
 
 function setSetupOpen(open){
   $('#setup').hidden = !open;
@@ -61,13 +56,8 @@ $('#toggleSetup').onclick = () => {
   if (open) $('#url').focus();
 };
 
-function focusApiKey(){
-  setSetupOpen(true);
-  keyEl.focus();
-}
-
 function setStatus(cls, text){ dot.className = "dot " + cls; statusText.textContent = text; }
-$("#copyLog").onclick = () => navigator.clipboard.writeText(rawLog);
+
 
 function referenceText(article){
   const title = article.title || "Untitled";
@@ -220,116 +210,6 @@ printResultsBtn.onclick = () => {
   if (!latestResults) return;
   window.print();
 };
-
-const progressSteps = [
-  ['Read your article', 'Extract the headline, publication date and article text from the link you provided.'],
-  ['Identify the story', 'Identify the main event, countries involved and dates to use in the search.'],
-  ['Find related coverage', 'Search GDELT, a global news database, for reporting on the same event in the selected countries and date range.'],
-  ['Read the other articles', 'Open the matching links and collect the full text of articles we can read.'],
-  ['Remove duplicates', 'Compare article wording to avoid counting copies of the same story more than once.'],
-  ['Check relevance', 'Check whether each article covers the same event or just mentions similar names and places.'],
-  ['Choose a range of sources', 'Select coverage from different countries and outlets so that one publisher does not dominate.'],
-  ['Compare how the story is told', 'Compare each article with yours to see who gets attention, who is blamed and which explanations are missing.'],
-  ['Write the summary', 'Group the differences by topic and link each finding to the articles that support it.'],
-];
-let currentStep = 0;
-
-function startProgress(){
-  currentStep = 1;
-  $('#progress').hidden = false;
-  $('#progress').open = true;
-  // Keep these nodes in place as updates arrive so open steps and keyboard focus survive.
-  $('#progressSteps').innerHTML = progressSteps.map(([label, explanation], index) => {
-    const n = index + 1;
-    return '<li id="step-' + n + '"><details id="stepDetails-' + n + '">' +
-      '<summary><span class="step-marker" id="marker-' + n + '" aria-hidden="true"></span>' +
-      '<span>' + label + '<small id="stepStatus-' + n + '"></small></span></summary>' +
-      '<p>' + explanation + '</p><p class="step-update" id="stepUpdate-' + n + '"></p></details></li>';
-  }).join('');
-  renderProgress('running');
-}
-
-function renderProgress(state, note){
-  const complete = state === 'complete';
-  const active = state === 'running';
-  const stopped = state === 'stopped' || state === 'error';
-  $('#progressTitle').textContent = complete ? 'Comparison complete' : active ? progressSteps[currentStep - 1][0] :
-    state === 'stopped' ? 'Comparison stopped' : 'Comparison interrupted';
-  $('#progressNote').textContent = complete ? 'All ' + progressSteps.length + ' steps finished.' :
-    note || 'Step ' + currentStep + ' of ' + progressSteps.length + ' · Select a step for details.';
-  progressSteps.forEach((_, index) => {
-    const n = index + 1;
-    const done = complete || n < currentStep;
-    const current = !done && n === currentStep;
-    const step = $('#step-' + n);
-    step.className = done ? 'complete' : current ? state : 'waiting';
-    step.setAttribute('aria-current', current ? 'step' : 'false');
-    $('#marker-' + n).textContent = done ? '✓' : current && stopped ? '!' : n;
-    $('#stepStatus-' + n).textContent = current && stopped ? (state === 'error' ? 'Failed' : 'Stopped') : '';
-  });
-  if (complete) $('#progress').open = false;
-  if (stopped){
-    $('#progress').open = true;
-    $('#stepDetails-' + currentStep).open = true;
-  }
-}
-
-function gdeltFailure(reason){
-  if (/rate limit|HTTP 429/i.test(reason)) return 'GDELT is limiting requests. Please try again later.';
-  if (/JSON/i.test(reason)) return 'GDELT sent a response we could not read. Please try again later.';
-  if (/timeout|timed out/i.test(reason)) return 'GDELT took too long to respond. Please try again later.';
-  const status = reason.match(/HTTP (\d{3})/);
-  return 'The GDELT search failed' + (status ? ' (HTTP ' + status[1] + ')' : '') + '. Please try again later.';
-}
-
-function showGdeltFailure(reason){
-  currentStep = 3;
-  renderProgress('error', 'The search for related coverage failed.');
-  $('#stepStatus-3').textContent = 'GDELT search failed';
-  $('#stepUpdate-3').textContent = gdeltFailure(reason);
-}
-
-function appendLine(text){
-  rawLog += text + "\n";
-  $('#copyLog').hidden = false;
-  const match = text.match(/^\s*\[([1-9])\/9\]/);
-  // Downloads start after metadata deduplication without a numbered line.
-  const step = match ? Number(match[1]) : /^\s*Metadata deduplication kept /.test(text) ? 4 : 0;
-  if (step > currentStep){
-    currentStep = step;
-    renderProgress('running');
-  }
-  if (currentStep === 3){
-    const failed = text.match(/GDELT request failed \((\w+)\) on attempt (\d+)/);
-    const limited = text.match(/GDELT HTTP status: 429 \(attempt (\d+)\)/);
-    const found = text.match(/GDELT returned (\d+) articles/);
-    if (failed || limited){
-      const cause = limited ? 'GDELT limited the request' : /timeout/i.test(failed[1]) ? 'GDELT timed out' : 'Could not reach GDELT';
-      const message = cause + ' on attempt ' + (limited ? limited[1] : failed[2]) + '.';
-      $('#stepStatus-3').textContent = message;
-      $('#stepUpdate-3').textContent = message;
-    } else if (/before retry/.test(text)){
-      $('#stepStatus-3').textContent += ' Retrying…';
-    } else if (found){
-      $('#stepStatus-3').textContent = found[1] === '0' ? 'No matches' : '';
-      $('#stepUpdate-3').textContent = 'GDELT found ' + found[1] + ' matching ' + (found[1] === '1' ? 'article.' : 'articles.');
-    } else if (/\[STOP\] GDELT search failed/.test(text)) showGdeltFailure(text);
-  }
-  const extracted = text.match(/^\s*Extracted (\d+) characters\./);
-  if (extracted) $('#stepUpdate-1').textContent = 'Read ' + Number(extracted[1]).toLocaleString() + ' characters from your article.';
-  const downloads = text.match(/^\s*Metadata deduplication kept (\d+)\/(\d+)/);
-  if (downloads) $('#stepUpdate-4').textContent = 'Checking ' + downloads[1] + ' distinct links from ' + downloads[2] + ' search results.';
-  const removed = text.match(/^\s*Removed (\d+) near-duplicate article/);
-  if (removed) $('#stepUpdate-5').textContent = 'Removed ' + removed[1] + (removed[1] === '1' ? ' near duplicate.' : ' near duplicates.');
-  const counts = text.match(/^\s*(\d+)\/(\d+) candidate\(s\) passed/);
-  if (counts) $('#stepUpdate-6').textContent = counts[1] + ' of ' + counts[2] + ' articles covered the same event.';
-  const selected = text.match(/^\s*Selected (\d+)\/(\d+) relevant article/);
-  if (selected) $('#stepUpdate-7').textContent = 'Selected ' + selected[1] + ' of ' + selected[2] + ' relevant articles.';
-  const compared = text.match(/^\s*\[9\/9\].*from (\d+) pair extraction/);
-  if (compared) $('#stepUpdate-8').textContent = 'Compared your article with ' + compared[1] + (compared[1] === '1' ? ' other article.' : ' other articles.');
-  const findings = text.match(/^\s*Produced (\d+) category paragraph/);
-  if (findings) $('#stepUpdate-9').textContent = 'Summarized ' + findings[1] + (findings[1] === '1' ? ' difference.' : ' differences.');
-}
 
 function articleLink(article){
   const title = escapeHtml(article.title || "Untitled article");
@@ -500,14 +380,14 @@ function sectionViews(data, highContent){
   const middleTab = data.summary ? '<button id="overview-tab-middle" type="button" role="tab" aria-selected="false" aria-controls="overview-middle" tabindex="-1" data-section="overview" data-section-mode="middle">Conversation</button>' : '';
   const comicTab = data.summary ? '<button id="overview-tab-comic" type="button" role="tab" aria-selected="false" aria-controls="overview-comic" tabindex="-1" data-section="overview" data-section-mode="comic">Comic</button>' : '';
   const comicPanel = data.summary ? '<div id="overview-comic" class="section-comic" role="tabpanel" aria-labelledby="overview-tab-comic" tabindex="0" hidden>' +
-    '<div class="comic-controls"><p class="comic-note">Make a stick-figure story from this comparison. This sends the analysis to OpenAI in one request.</p>' +
+    '<div class="comic-controls"><p class="comic-note">Two OpenAI requests use the analysis to plan the story and write the comic.</p>' +
     '<button type="button" class="generate-memes comic-generate">Generate comic</button>' +
     '<p class="comic-status" role="status"></p></div><div class="comic-output"></div></div>' : '';
   const middlePanel = data.summary ? '<div id="overview-middle" class="section-middle" role="tabpanel" aria-labelledby="overview-tab-middle" tabindex="0" hidden>' +
     '<div class="conversation-context"><h2>Context</h2><p id="conversationContext"></p></div>' +
     '<div id="perspectiveControls" class="meme-controls">' +
     '<p id="perspectiveStatus" class="meme-status" role="status" aria-live="polite"></p>' +
-    '<p id="perspectivePrivacy" class="meme-privacy">OpenAI uses your account to write a conversation covering all findings.</p>' +
+    '<p id="perspectivePrivacy" class="meme-privacy">OpenAI will write a conversation covering all findings.</p>' +
     '<button type="button" id="generatePerspectives" class="generate-memes" data-generate-perspectives>Generate conversation</button></div><div id="overview-map"></div></div>' : '';
   return '<div class="section-tools"><div class="section-modes" role="tablist" aria-label="Report format">' +
     '<button id="' + id + '-tab-high" type="button" role="tab" aria-selected="true" aria-controls="' + id + '-high" data-section="' + id + '" data-section-mode="high">Text</button>' +
@@ -522,7 +402,7 @@ function sectionViews(data, highContent){
     '<div class="meme-gallery">' + gallery + '</div>' +
     '<div id="' + id + '-meme-controls" class="meme-controls">' +
     '<p id="' + id + '-meme-status" class="meme-status" role="status" aria-live="polite"></p>' +
-    '<p id="' + id + '-meme-privacy" class="meme-privacy">Making memes sends the summary text to OpenAI and uses your account. One request makes the short versions for all sections.</p>' +
+    '<p id="' + id + '-meme-privacy" class="meme-privacy">Making memes sends the summary text to OpenAI. One request makes the short versions for all sections.</p>' +
     '<button id="' + id + '-generate-memes" type="button" class="generate-memes" data-generate-memes>Generate memes</button></div></div>';
 }
 
@@ -539,6 +419,8 @@ function renderResults(data){
   memeState = 'idle'; memeError = '';
   reportMode = 'high'; renderedMemes.clear();
   latestResults = data;
+  if (data.pending_views?.includes('perspective_map')) perspectiveState = 'generating';
+  if (data.pending_views?.includes('meme_view')) memeState = 'generating';
   showReader();
   $("#resultsBar").hidden = false;
   $("#resultsTools").hidden = false;
@@ -620,15 +502,76 @@ function renderResults(data){
   if (data.summary){
     renderConversationContext(data);
     globalThis.ClearFrameComic?.mount($('#overview-comic'), {
-      data, getApiKey:() => keyEl.value.trim(), focusKey:focusApiKey, onChange:updatePrintAvailability,
+      data, onChange:updatePrintAvailability,
     });
   }
   updateMemeControls();
   updatePerspectiveControls();
   if (data.perspective_map && data.summary) renderPerspectiveMap(data);
   if (data.meme_view && ClearFrameMemes.itemIds(data).length) void renderMemeCards(data);
+  if (data.pending_views?.length) void followGeneratedViews(data);
   const hash = globalThis.location?.hash;
   if (hash && /^#finding-\d+$/.test(hash)) openFinding(hash.slice(1));
+}
+
+// Refresh only the tabs that have just finished. Preserve the reader's tab,
+// slider position, expanded findings and any later manual regenerations.
+function finishGeneratedViews(data, report){
+  const pending = report.pending_views || [];
+  const finished = data.pending_views.filter(key => !pending.includes(key));
+  data.pending_views = pending;
+  for (const key of finished){
+    if (report[key]) data[key] = report[key];
+    if (key === 'perspective_map'){
+      if (data.perspective_map){
+        renderConversationContext(data);
+        renderPerspectiveMap(data);
+      } else {
+        perspectiveState = 'error';
+        perspectiveError = 'Conversation unavailable. Try generating it again.';
+        updatePerspectiveControls();
+      }
+    } else if (key === 'meme_view'){
+      if (data.meme_view) void renderMemeCards(data);
+      else {
+        memeState = 'error';
+        memeError = 'Memes unavailable. Try generating them again.';
+        updateMemeControls();
+      }
+    } else if (key === 'comic_view'){
+      globalThis.ClearFrameComic?.mount($('#overview-comic'), {data, onChange:updatePrintAvailability});
+    }
+  }
+  if (!pending.length) delete data.pending_views;
+}
+
+async function followGeneratedViews(data){
+  let failures = 0;
+  while (data === latestResults && data.pending_views?.length){
+    await new Promise(resolve => setTimeout(resolve, 2500));
+    if (data !== latestResults) return;
+    try {
+      const status = await fetch('/api/jobs/' + data.report_id);
+      if (!status.ok) throw new Error();
+      const job = await status.json();
+      if (data !== latestResults) return;
+      if (job.pending_views.length < data.pending_views.length){
+        const response = await fetch('/api/reports/' + data.report_id);
+        if (!response.ok) throw new Error();
+        const report = await response.json();
+        if (data !== latestResults) return;
+        finishGeneratedViews(data, report);
+      }
+      failures = 0;
+    } catch {
+      if (data !== latestResults) return;
+      if (++failures >= 4){
+        finishGeneratedViews(data, {});
+        setStatus('err', 'Could not check generated tabs. Reload this report to check again.');
+        return;
+      }
+    }
+  }
 }
 
 function setFindingOpen(button, open){
@@ -727,15 +670,11 @@ function renderPerspectiveMap(data){
   updatePerspectiveControls();
 }
 
-async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate = false } = {}){
+async function generatePerspectiveMap({ regenerate = false } = {}){
   const data = latestResults;
   if (!data?.summary || perspectiveState === 'generating') return;
   const previous = data.perspective_map;
   if (previous?.version === 3 && !regenerate){ renderPerspectiveMap(data); return; }
-  if (!apiKey){
-    perspectiveState = 'error'; perspectiveError = 'Enter your OpenAI key to generate the conversation.';
-    updatePerspectiveControls(); focusApiKey(); return;
-  }
   const controller = new AbortController();
   perspectiveController = controller;
   const version = ++perspectiveVersion;
@@ -749,7 +688,7 @@ async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate 
   try {
     const response = await fetch('/perspectives', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ results, api_key: apiKey }), signal: controller.signal,
+      body: JSON.stringify({ results }), signal: controller.signal,
     });
     const payload = await response.json().catch(() => ({}));
     if (latestResults !== data || version !== perspectiveVersion) return;
@@ -767,7 +706,7 @@ async function generatePerspectiveMap({ apiKey = keyEl.value.trim(), regenerate 
     renderPerspectiveMap(data);
   } catch (_error){
     if (controller.signal.aborted || latestResults !== data || version !== perspectiveVersion) return;
-    perspectiveState = 'error'; perspectiveError = 'Could not generate the conversation. Check your connection and OpenAI key, then try again.';
+    perspectiveState = 'error'; perspectiveError = 'Could not generate the conversation. Check your connection, then try again.';
     updatePerspectiveControls();
   } finally {
     if (perspectiveController === controller) perspectiveController = null;
@@ -804,14 +743,10 @@ async function renderMemeCards(data){
   }
 }
 
-async function generateMemes({ apiKey = keyEl.value.trim(), regenerate = false } = {}){
+async function generateMemes({ regenerate = false } = {}){
   const data = latestResults;
   if (!data || !ClearFrameMemes.itemIds(data).length || memeState === 'generating' || memeState === 'loading') return;
   if (data.meme_view && !regenerate){ await renderMemeCards(data); return; }
-  if (!apiKey){
-    memeState = 'error'; memeError = 'Enter your OpenAI key on the left, then choose Try again to make memes.';
-    updateMemeControls(); focusApiKey(); return;
-  }
   const controller = new AbortController();
   memeController = controller;
   const version = ++memeRenderVersion;
@@ -821,7 +756,7 @@ async function generateMemes({ apiKey = keyEl.value.trim(), regenerate = false }
   try {
     const response = await fetch('/memes', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ results, api_key: apiKey }), signal: controller.signal,
+      body: JSON.stringify({ results }), signal: controller.signal,
     });
     const payload = await response.json();
     if (latestResults !== data || version !== memeRenderVersion) return;
@@ -830,7 +765,7 @@ async function generateMemes({ apiKey = keyEl.value.trim(), regenerate = false }
     await renderMemeCards(data);
   } catch (error) {
     if (controller.signal.aborted || latestResults !== data || version !== memeRenderVersion) return;
-    memeState = 'error'; memeError = 'Could not make memes. Check your connection and OpenAI key, then try again. Your full results are still available.';
+    memeState = 'error'; memeError = 'Could not make memes. Check your connection, then try again. Your full results are still available.';
     updateMemeControls();
   } finally {
     if (memeController === controller) memeController = null;
@@ -900,7 +835,8 @@ saveResultsBtn.onclick = () => {
 const importedAnalysis = new WeakMap();
 
 function exportResults(data){
-  return importedAnalysis.has(data) ? { ...data, llm_analysis: importedAnalysis.get(data) } : data;
+  const {pending_views, ...saved} = data;
+  return importedAnalysis.has(data) ? { ...saved, llm_analysis: importedAnalysis.get(data) } : saved;
 }
 
 function parseResultsFile(text){
@@ -1072,7 +1008,7 @@ function showRunError(message){
   resultsEl.innerHTML = '';
 }
 
-function handleMsg(msg, apiKey){
+function handleMsg(msg){
   if (msg.type === "line") appendLine(msg.text);
   else if (msg.type === "result"){
     const endedEarly = currentStep > 0 && currentStep < progressSteps.length &&
@@ -1083,10 +1019,7 @@ function handleMsg(msg, apiKey){
     if (currentStep === 3 && /^No GDELT candidates/i.test(reason)) $('#stepStatus-3').textContent = 'No matches';
     renderResults(msg.data);
     setStatus(reason ? "err" : "ok", reason ? "Comparison stopped." : "Results");
-    if (apiKey && !reason){
-      void generateMemes({ apiKey });
-      void generatePerspectiveMap({ apiKey });
-    }
+    if (msg.data.report_id) globalThis.history?.replaceState(null, '', '/results/' + msg.data.report_id);
   }
   else if (msg.type === "error"){ appendLine("ERROR: " + msg.text); showRunError(msg.text); }
   else if (msg.type === "done"){
@@ -1096,13 +1029,17 @@ function handleMsg(msg, apiKey){
 
 // Read the streaming SSE response body, parsing "data: â€¦\n\n" frames as they
 // arrive. We use fetch (not EventSource) so the key can go in the POST body.
-async function streamRun(url, apiKey){
+async function streamRun(url){
   const resp = await fetch("/run", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url, api_key: apiKey }),
+    body: JSON.stringify({ url }),
   });
-  if (!resp.ok || !resp.body) throw new Error("HTTP " + resp.status);
+  if (!resp.ok || !resp.body){
+    const error = await resp.json().catch(() => ({}));
+    showRunError(error.error || "Could not start the comparison.");
+    return;
+  }
 
   const reader = resp.body.getReader();
   const decoder = new TextDecoder();
@@ -1121,7 +1058,7 @@ async function streamRun(url, apiKey){
         .join("");
       if (data){
         const message = JSON.parse(data);
-        handleMsg(message, apiKey);
+        handleMsg(message);
         // The server may keep the HTTP connection alive after its final event.
         if (message.type === 'done'){
           await reader.cancel();
@@ -1137,9 +1074,7 @@ $("#form").addEventListener("submit", async e => {
   e.preventDefault();
   if (running) return;
   const url = $("#url").value.trim();
-  const apiKey = keyEl.value.trim();
   if (!url) return;
-  if (!apiKey){ setStatus("err", "Enter your OpenAI key to compare articles."); keyEl.focus(); return; }
 
   // A new run takes precedence over a file still being read.
   runGeneration += 1;
@@ -1155,13 +1090,6 @@ $("#form").addEventListener("submit", async e => {
   reportMode = 'high'; renderedMemes.clear();
   importStatus.hidden = true;
   resultsFileInput.value = '';
-  try {
-    if (rememberEl.checked) localStorage.setItem(KEY_STORE, apiKey);
-    else localStorage.removeItem(KEY_STORE);
-  } catch (_err) { /* The comparison can run even when browser storage is blocked. */ }
-
-  rawLog = "";
-  $('#copyLog').hidden = true;
   startProgress();
   latestResults = null;
   showReader();
@@ -1178,7 +1106,7 @@ $("#form").addEventListener("submit", async e => {
   setStatus("run", "Comparing articles…");
 
   try {
-    await streamRun(url, apiKey);
+    await streamRun(url);
     if (!latestResults && dot.className.includes("run")) showRunError("The connection closed before results arrived. Please try again.");
   } catch (err) {
     showRunError("The connection was interrupted. Check that the server is still running and try again.");
@@ -1188,3 +1116,49 @@ $("#form").addEventListener("submit", async e => {
   }
 });
 
+
+async function loadReport(id){
+  const generation = ++runGeneration;
+  setStatus("", "Opening report...");
+  try {
+    const response = await fetch('/api/reports/' + id);
+    const data = await response.json();
+    if (generation !== runGeneration) return;
+    if (!response.ok) throw new Error();
+    renderResults(data);
+    setStatus("ok", "Results");
+  } catch (_) {
+    if (generation !== runGeneration) return;
+    setSetupOpen(true);
+    importStatus.hidden = false;
+    importStatus.textContent = "This report is unavailable. Check your access or start another comparison.";
+    setStatus("err", "Report unavailable");
+  }
+}
+const reportPath = globalThis.location?.pathname?.match(/^\/results\/([a-f0-9]{48})$/);
+if (reportPath) void loadReport(reportPath[1]);
+
+setupHistoryDeletion({
+  server: () => location.origin,
+  async remove(path, body){
+    const response = await fetch(path, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not delete all analyses. Please retry.');
+    return result;
+  },
+  onDeleted(message){
+    // A fresh page also disposes of pending view requests and rendered media.
+    try { sessionStorage.setItem('clearframe.historyNotice', message); } catch (_) {}
+    location.replace('/');
+  },
+});
+try {
+  const notice = sessionStorage.getItem('clearframe.historyNotice');
+  if (notice){
+    sessionStorage.removeItem('clearframe.historyNotice');
+    importStatus.textContent = notice;
+    importStatus.hidden = false;
+  }
+} catch (_) {}

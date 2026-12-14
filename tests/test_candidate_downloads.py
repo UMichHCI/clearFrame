@@ -52,7 +52,7 @@ class CandidateDownloadTests(unittest.TestCase):
             return Mock(text=url)
 
         output = io.StringIO()
-        with patch("clearframe.stage1_fetch.requests.get", side_effect=request), patch(
+        with patch("clearframe.stage1_fetch.validate_public_url"), patch("clearframe.stage1_fetch.requests.get", side_effect=request), patch(
             "clearframe.stage1_fetch.trafilatura.extract",
             side_effect=lambda html, **kw: "body" if html == urls[0] else " ",
         ), redirect_stdout(output):

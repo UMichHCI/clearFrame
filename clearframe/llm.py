@@ -26,7 +26,19 @@ def api_chat(client, system: str, user: str, max_tokens: int = 2000,
 
     for attempt in range(6):
         try:
-            resp = client.chat.completions.create(**kwargs)
+            meter = vars(client).get("_clearframe_meter")
+            if meter:
+                meter()
+            try:
+                resp = client.chat.completions.create(**kwargs)
+            except RateLimitError:
+                raise
+            except Exception:
+                if meter:
+                    raise RuntimeError("OpenAI request failed.") from None
+                raise
+            if meter:
+                meter(resp.usage)
             choice = resp.choices[0]
             if choice.finish_reason != "stop":
                 raise RuntimeError(
@@ -40,6 +52,8 @@ def api_chat(client, system: str, user: str, max_tokens: int = 2000,
             return content.strip()
         except RateLimitError:
             if not retry_rate_limits:
+                if meter:
+                    raise RuntimeError("OpenAI rate limit reached.") from None
                 raise
             wait = 2 ** attempt
             print(f"  [Rate limit] Waiting {wait}s (attempt {attempt + 1}/6)...")
