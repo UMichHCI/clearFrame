@@ -3,26 +3,24 @@ import time
 
 from openai import RateLimitError
 
-from .config import MODEL_MINI, MODEL_REASONING
-def api_chat(client, system: str, user: str, max_tokens: int = 2000,
-             model: str | None = None, response_format=None, retry_rate_limits: bool = True) -> str:
-    """Chat completion with model-specific reasoning and rate-limit backoff.
+from .config import MODEL_FULL, REASONING_CAPACITY, REASONING_EFFORT, STANDARD_TIER
 
-    max_tokens is the stage's answer budget. For configured reasoning models,
-    add capacity for internal reasoning to the total completion limit.
-    """
+
+def api_chat(client, system: str, user: str, max_tokens: int = 2000,
+             model: str = MODEL_FULL, response_format=None, retry_rate_limits: bool = True,
+             *, service_tier: str = STANDARD_TIER) -> str:
+    """Add internal reasoning capacity to the stage's answer budget and retry rate limits."""
     messages = [
         {"role": "system", "content": system},
         {"role": "user",   "content": user}
     ]
-    chosen = model or MODEL_MINI
-    kwargs = {"model": chosen, "messages": messages}
-    if chosen in MODEL_REASONING:
-        effort, reasoning_capacity = MODEL_REASONING[chosen]
-        kwargs["reasoning_effort"] = effort
-        kwargs["max_completion_tokens"] = max_tokens + reasoning_capacity
-    else:
-        kwargs["max_completion_tokens"] = max_tokens
+    kwargs = {
+        "model": model,
+        "service_tier": service_tier,
+        "messages": messages,
+        "reasoning_effort": REASONING_EFFORT,
+        "max_completion_tokens": max_tokens + REASONING_CAPACITY,
+    }
     if response_format:
         kwargs["response_format"] = response_format
 
@@ -32,13 +30,13 @@ def api_chat(client, system: str, user: str, max_tokens: int = 2000,
             choice = resp.choices[0]
             if choice.finish_reason != "stop":
                 raise RuntimeError(
-                    f"{chosen} did not complete its response (finish_reason={choice.finish_reason})."
+                    f"{model} did not complete its response (finish_reason={choice.finish_reason})."
                 )
             if choice.message.refusal:
-                raise RuntimeError(f"{chosen} refused the requested analysis.")
+                raise RuntimeError(f"{model} refused the requested analysis.")
             content = choice.message.content
             if not content or not content.strip():
-                raise RuntimeError(f"{chosen} returned an empty response.")
+                raise RuntimeError(f"{model} returned an empty response.")
             return content.strip()
         except RateLimitError:
             if not retry_rate_limits:

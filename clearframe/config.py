@@ -1,19 +1,13 @@
-﻿import os
-
-from dotenv import load_dotenv
+﻿from dotenv import load_dotenv
 
 load_dotenv()
-MODEL_MINI   = "gpt-6-luna"     # lightweight tasks: query plan and topical gate
-MODEL_FULL   = "gpt-6.1-sol"    # heavier tasks: article extraction, pair analysis, synthesis
-MODEL_MEMES  = os.environ.get("MEME_MODEL", MODEL_FULL)  # template selection and captions
-MODEL_PERSPECTIVES = "gpt-6.1-sol"
+MODEL_FULL = "gpt-6.2-sol"
+STANDARD_TIER = "default"
+FAST_TIER = "fast"
+REASONING_EFFORT = "medium"
 
-# Additional completion capacity for internal reasoning, beyond each stage's
-# answer budget. These are ceilings, not fixed token usage or charges.
-MODEL_REASONING = {
-    MODEL_MINI: ("low", 4096),
-    MODEL_FULL: ("medium", 25000),
-}
+# Extra completion capacity for internal reasoning beyond the answer budget.
+REASONING_CAPACITY = 25000
 
 GDELT_URL    = "https://api.gdeltproject.org/api/v2/doc/doc"
 

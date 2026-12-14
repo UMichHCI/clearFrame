@@ -2,7 +2,7 @@
 
 from openai import OpenAI
 
-from .config import MODEL_FULL
+from .config import FAST_TIER, MODEL_FULL, STANDARD_TIER
 from .llm import api_chat, extract_json
 from .prompts import (
     ARTICLE_EXTRACTION_SYSTEM,
@@ -27,6 +27,7 @@ def extract_source_article_analysis(base_text: str, source_url: str, client: Ope
         outlet="",
         source_country="",
         url=source_url,
+        service_tier=FAST_TIER,
         language="unknown",
     )
 
@@ -53,6 +54,7 @@ def extract_article_analysis(
     source_country: str = "",
     url: str = "",
     language: str = "unknown",
+    *, service_tier: str = STANDARD_TIER,
 ) -> dict:
     categories = categories or SINGLE_ARTICLE_CATEGORIES
     user_prompt = ARTICLE_EXTRACTION_USER_TEMPLATE.format(
@@ -71,6 +73,7 @@ def extract_article_analysis(
         system=ARTICLE_EXTRACTION_SYSTEM,
         user=user_prompt,
         max_tokens=4000,
+        service_tier=service_tier,
         model=MODEL_FULL,
         response_format={"type": "json_object"},
     )

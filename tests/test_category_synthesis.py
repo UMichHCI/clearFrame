@@ -83,6 +83,8 @@ class CategorySynthesisTests(unittest.TestCase):
         self.assertEqual(set(category_calls), meaningful_categories)
         self.assertEqual(set(result["categories"]), meaningful_categories)
         self.assertEqual(mocked.call_count, len(meaningful_categories) + 1)
+        for call in mocked.call_args_list:
+            self.assertEqual(call.kwargs["service_tier"], "fast")
         self.assertEqual(result["summary"], "Overall conclusion.")
         self.assertEqual(result["summary_supporting_articles"], [])
         for category in meaningful_categories:

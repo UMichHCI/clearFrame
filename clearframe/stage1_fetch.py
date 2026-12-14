@@ -11,7 +11,7 @@ _SCRAPE_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
-def get_article_text(url: str) -> tuple[str, datetime, str]:
+def get_article_text(url: str, *, include_metadata: bool = True) -> tuple[str, datetime, str]:
     """
     Fetches and extracts article text, publication date, and title.
     Returns (text, pub_date, title). Falls back to ("", today, "") on failure.
@@ -22,9 +22,12 @@ def get_article_text(url: str) -> tuple[str, datetime, str]:
         response.raise_for_status()
         html = response.text
         text = trafilatura.extract(html, include_comments=False, include_tables=False)
-        if not text:
+        if not text or not text.strip():
             print(f"  [WARNING] trafilatura returned empty content for: {url}")
             return "", today, ""
+
+        if not include_metadata:
+            return text[:8000], today, ""
 
         pub_date = today
         article_title = ""
@@ -45,6 +48,6 @@ def get_article_text(url: str) -> tuple[str, datetime, str]:
 
         return text[:8000], pub_date, article_title
     except Exception as e:
-        print(f"  [WARNING] trafilatura failed for {url}: {e}")
+        print(f"  [WARNING] Article fetch failed for {url}: {e}")
         return "", today, ""
 

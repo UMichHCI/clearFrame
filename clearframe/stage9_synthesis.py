@@ -5,7 +5,7 @@ import re
 
 from openai import OpenAI
 
-from .config import MODEL_FULL, STRUCTURAL_NOTE
+from .config import FAST_TIER, MODEL_FULL, STRUCTURAL_NOTE
 from .llm import api_chat, extract_json
 from .prompts import (
     CATEGORY_SYNTHESIS_GUIDES,
@@ -108,6 +108,7 @@ def _synthesize_one_category(category: str, pair_extractions: list[dict],
         ),
         user=payload,
         max_tokens=2300,
+        service_tier=FAST_TIER,
         model=MODEL_FULL,
         response_format={"type": "json_object"},
     )
@@ -143,7 +144,8 @@ def synthesize_overall_summary(
             client,
             system=OVERALL_SUMMARY_SYSTEM,
             user=payload,
-        max_tokens=2500,
+            max_tokens=2500,
+            service_tier=FAST_TIER,
             model=MODEL_FULL,
             response_format={"type": "json_object"},
         )

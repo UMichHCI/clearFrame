@@ -23,12 +23,14 @@ from __future__ import annotations
 import os
 import re
 import json
-import time
 import datetime
 from collections import Counter
 
 from dotenv import load_dotenv
-from openai import OpenAI, RateLimitError
+from openai import OpenAI
+
+from clearframe.config import MODEL_FULL
+from clearframe.llm import api_chat
 
 load_dotenv()
 
@@ -150,31 +152,8 @@ def _openai_client() -> OpenAI:
 
 
 def call_openai(model_id: str, system: str, user: str) -> str:
-    """OpenAI chat completion with exponential backoff on rate limits.
-
-    Mirrors the api_chat helper pattern from the main ClearFrame pipeline:
-    exponential backoff, response_format=json_object.
-    """
-    client = _openai_client()
-    messages = [
-        {"role": "system", "content": system},
-        {"role": "user",   "content": user},
-    ]
-    kwargs = {
-        "model": model_id,
-        "messages": messages,
-        "max_tokens": 800,
-        "response_format": {"type": "json_object"},
-    }
-    for attempt in range(6):
-        try:
-            resp = client.chat.completions.create(**kwargs)
-            return resp.choices[0].message.content.strip()
-        except RateLimitError:
-            wait = 2 ** attempt
-            print(f"  [Rate limit] Waiting {wait}s (attempt {attempt + 1}/6)...")
-            time.sleep(wait)
-    raise RuntimeError("Exceeded max retries due to rate limiting.")
+    return api_chat(_openai_client(), system, user, model=model_id, max_tokens=800,
+                    response_format={"type": "json_object"})
 
 
 def call_anthropic(model_id: str, system: str, user: str) -> str:
@@ -210,8 +189,7 @@ def call_gemini(model_id: str, system: str, user: str) -> str:
 
 # provider label → {"model": <model id>, "call": <call fn>}
 MODELS: dict[str, dict] = {
-    "gpt-4o":      {"model": "gpt-4o",      "call": call_openai},
-    "gpt-4o-mini": {"model": "gpt-4o-mini", "call": call_openai},
+    MODEL_FULL: {"model": MODEL_FULL, "call": call_openai},
     # Add later — stubs already wired:
     # "claude":    {"model": "claude-opus-4-8",  "call": call_anthropic},
     # "gemini":    {"model": "gemini-1.5-pro",   "call": call_gemini},
@@ -282,7 +260,7 @@ def _fmt_field(field: str, value) -> str:
 
 def test_ownership_consistency(domains: list[str],
                                runs_per_domain: int = 5,
-                               model_label: str = "gpt-4o") -> dict:
+                               model_label: str = MODEL_FULL) -> dict:
     """Run the ownership prompt `runs_per_domain` times per domain on one model
     and measure how consistent the answers are across runs.
 
@@ -398,6 +376,8 @@ def _print_cross_model_table(domain, per_model):
                 cells.append(_fmt_field(field, val)[: col_w - 2])
                 keys.add(_field_key(field, val))
         agree = "OK" if len(keys) == 1 else "DIFFER"
+        if len(labels) < 2:
+            agree = "N/A"
         row = "  " + f"{field:<20}" + "".join(f"{c:<{col_w}}" for c in cells) + agree
         print(row)
 
@@ -473,6 +453,8 @@ def print_summary_table(consistency_results: dict, cross_model_results: dict):
         flag = "DISTRUST" if distrust else "ok"
 
         agree_str = "yes" if models_agree else "no (owner/type)"
+        if len(per_model) < 2:
+            agree_str = "N/A"
         print(f"  {domain:<22}{cons:<14.2f}{agree_str:<16}{flag:<8}")
 
 
@@ -515,7 +497,7 @@ def main(domains: list[str] | None = None, runs_per_domain: int = 5):
     domains = domains or TEST_DOMAINS
 
     consistency_results = test_ownership_consistency(
-        domains, runs_per_domain=runs_per_domain, model_label="gpt-4o"
+        domains, runs_per_domain=runs_per_domain, model_label=MODEL_FULL
     )
     cross_model_results = test_across_models(domains)
 
@@ -523,8 +505,8 @@ def main(domains: list[str] | None = None, runs_per_domain: int = 5):
     gt_matches: dict[str, dict] = {}
     for domain in domains:
         if domain in GROUND_TRUTH:
-            # Compare the first cross-model answer (gpt-4o) against ground truth.
-            llm_answer = cross_model_results[domain].get("gpt-4o", {})
+            # Compare the configured model answer against ground truth.
+            llm_answer = cross_model_results[domain].get(MODEL_FULL, {})
             gt_matches[domain] = compare_to_ground_truth(
                 domain, llm_answer, GROUND_TRUTH[domain]
             )

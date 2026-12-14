@@ -18,6 +18,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 from openai import OpenAI
 
+from clearframe.llm import api_chat
+
 load_dotenv()
 client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
 
@@ -135,17 +137,7 @@ CONFIDENCE: [1-5]  (1 = very uncertain, 5 = very confident)
 def query_gpt(outlet_name: str, domain: str, country: str) -> dict:
     prompt = USER_TEMPLATE.format(outlet_name=outlet_name, domain=domain, country=country)
 
-    response = client.chat.completions.create(
-        model="gpt-4o",
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": prompt},
-        ],
-        temperature=0.3,
-        max_tokens=400,
-    )
-
-    text = response.choices[0].message.content.strip()
+    text = api_chat(client, SYSTEM_PROMPT, prompt, max_tokens=400)
     return parse_response(text)
 
 

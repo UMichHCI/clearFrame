@@ -21,17 +21,21 @@ The pipeline runs in nine stages:
 1. **Fetch** the base article text, headline, and publication date (`trafilatura`).
 2. **Query plan** â€” an LLM identifies the article type and builds a structured GDELT search using event-specific terms, publishing countries, and an estimated coverage period. Location is descriptive metadata, not a required search phrase.
 3. **Search GDELT** for an overfetched candidate pool from actor countries. Stop if the search fails or returns no candidates.
-4. **Full-text fetch** for every metadata-unique candidate, local sources first.
+4. **Full-text fetch** for every metadata-unique candidate, with up to 100 concurrent downloads and two per domain. Results retain local-first order. Only failed downloads or empty extractions are logged.
 5. **NLP deduplication** clusters near-duplicate full texts within each country and keeps the most complete copy.
 6. **Full-text topical gate** makes one binary "same event?" judgment per remaining article.
 7. **Diversity selection** keeps up to 10 articles per country, no more than two per outlet, preferring different outlets first.
 8. **Pair analysis** compares every selected article with the source across six propaganda-model categories.
 9. **Synthesis + display** combines evidence-backed differences, displays them, and saves a debug record.
 
-Query planning and topical filtering use `gpt-6-luna` with low reasoning effort.
-Article extraction, pair analysis, and synthesis use `gpt-6.1-sol` with medium
-reasoning effort. Models and reasoning settings are configured in
-`clearframe/config.py`. Completion limits include room for internal reasoning;
+All OpenAI calls use `gpt-6.2-sol`. Query planning, original article extraction,
+category synthesis, and the overall summary request Fast processing.
+All other calls use Standard processing, including candidate extraction and pair analysis.
+Relevance filtering runs up to 50 requests at once. Candidate extraction and
+pair analysis share a pool of up to 30 workers.
+All stages use medium reasoning effort. See `clearframe/config.py` for the
+model, service tier, reasoning effort, and reasoning token budget.
+Completion limits include room for internal reasoning;
 reasoning tokens contribute to API costs.
 
 ---
@@ -126,8 +130,6 @@ click **Compare articles**.
   meme to show that section's high fidelity explanation. Failed meme generation can be retried and
   leaves the full report available. **Regenerate memes** makes a fresh set for
   existing results using your OpenAI account; older saved cards still open.
-  `MEME_MODEL` optionally overrides the meme
-  model; by default it uses the configured full analysis model.
   Use **Copy full text** to copy all full explanations with linked references for
   Google Docs, or **Print / PDF** to print the versions currently selected for
   each section without the app controls.

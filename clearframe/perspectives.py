@@ -2,7 +2,7 @@
 
 import json
 
-from .config import MODEL_PERSPECTIVES
+from .config import MODEL_FULL
 from .llm import api_chat, extract_json
 from .stage2_query_plan import normalize_country
 
@@ -182,7 +182,7 @@ def generate_perspective_map(data, client):
     context = _conversation_input(data)
     raw = api_chat(
         client, system=CONVERSATION_SYSTEM, user=json.dumps(context, ensure_ascii=False),
-        model=MODEL_PERSPECTIVES,
+        model=MODEL_FULL,
         max_tokens=max(2500, len(context["findings"]) * 900 + len(context["speakers"]) * 350),
         response_format={"type": "json_object"}, retry_rate_limits=False,
     )

@@ -49,7 +49,7 @@ from clearframe.prompts import (
 from clearframe.stage7_chomsky import chomsky_pair_analysis, extract_source_article_analysis
 from clearframe.stage9_synthesis import synthesize_category_paragraphs
 
-PAIR_ANALYSIS_MAX_WORKERS = 12
+PAIR_ANALYSIS_MAX_WORKERS = 30
 
 
 def run_clearframe_pipeline(
@@ -209,7 +209,6 @@ def run_clearframe_pipeline(
               "gdelt_df": gdelt_df, "article_type": article_type}
 
     # Stage 4: Fetch the complete candidate pool before any semantic decision.
-    print(f"\n[4/9] Fetching full text for all {len(candidates_df)} metadata-unique candidate(s)...")
     fulltext_df = fetch_candidate_texts(
         candidates_df, list(range(len(candidates_df))), event_country
     )

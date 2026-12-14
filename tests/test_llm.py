@@ -3,8 +3,9 @@ from unittest.mock import Mock
 
 from openai.types.chat import ChatCompletion
 
-from clearframe.config import MODEL_FULL, MODEL_MINI
+from clearframe.config import MODEL_FULL
 from clearframe.llm import api_chat
+from clearframe.stage7_chomsky import chomsky_pair_analysis, extract_source_article_analysis
 
 
 class ModelMigrationTests(unittest.TestCase):
@@ -26,20 +27,30 @@ class ModelMigrationTests(unittest.TestCase):
                           model=MODEL_FULL, max_tokens=4500,
                           response_format={"type": "json_object"})
         kwargs = client.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs["model"], "gpt-6.1-sol")
+        self.assertEqual(kwargs["model"], "gpt-6.2-sol")
+        self.assertEqual(kwargs["service_tier"], "default")
         self.assertEqual(kwargs["reasoning_effort"], "medium")
         self.assertEqual(kwargs["max_completion_tokens"], 29500)
         self.assertNotIn("max_tokens", kwargs)
         self.assertEqual(kwargs["response_format"], {"type": "json_object"})
         self.assertEqual(answer, '{"ok": true}')
 
-    def test_default_tasks_use_luna_with_low_reasoning(self):
-        client = self.client(model=MODEL_MINI)
-        api_chat(client, "Return JSON.", "Make a query plan.", max_tokens=700)
+    def test_only_source_extraction_uses_fast_in_pair_analysis(self):
+        client = self.client()
+        source = extract_source_article_analysis("Source", "https://example.org", client)
+        chomsky_pair_analysis("Source", source, {"article_text": "Candidate"}, client)
+        calls = client.chat.completions.create.call_args_list
+        self.assertEqual([call.kwargs["service_tier"] for call in calls],
+                         ["fast", "default", "default"])
+
+    def test_query_plans_use_sol_with_medium_reasoning(self):
+        client = self.client()
+        api_chat(client, "Return JSON.", "Make a query plan.", max_tokens=700, service_tier="fast")
         kwargs = client.chat.completions.create.call_args.kwargs
-        self.assertEqual(kwargs["model"], "gpt-6-luna")
-        self.assertEqual(kwargs["reasoning_effort"], "low")
-        self.assertEqual(kwargs["max_completion_tokens"], 4796)
+        self.assertEqual(kwargs["model"], "gpt-6.2-sol")
+        self.assertEqual(kwargs["service_tier"], "fast")
+        self.assertEqual(kwargs["reasoning_effort"], "medium")
+        self.assertEqual(kwargs["max_completion_tokens"], 25700)
         self.assertNotIn("max_tokens", kwargs)
 
     def test_truncated_output_is_rejected_before_json_parsing(self):

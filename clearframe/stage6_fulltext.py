@@ -1,7 +1,15 @@
-﻿import pandas as pd
+﻿from collections import defaultdict, deque
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
+import pandas as pd
+
+from .diversity import _outlet_key
 from .stage1_fetch import get_article_text
 from .stage2_query_plan import normalize_country
+
+
+MAX_DOWNLOADS = 100
+MAX_PER_DOMAIN = 2
 
 
 def fetch_candidate_texts(candidates_df: pd.DataFrame, indices: list[int],
@@ -30,40 +38,39 @@ def fetch_candidate_texts(candidates_df: pd.DataFrame, indices: list[int],
 
     # Stable sort: local sources first, GDELT order preserved within each group.
     ordered = sorted(indices, key=lambda idx: 0 if is_local(idx) else 1)
-    n_local = sum(1 for idx in indices if is_local(idx))
+    queues = defaultdict(deque)
+    for idx in ordered:
+        row = candidates_df.iloc[idx]
+        queues[_outlet_key(row)].append(idx)
 
-    print(f"      {len(indices)} candidate(s) to fetch "
-          f"({n_local} local to {event_country}, {len(indices) - n_local} non-local).")
-    print("      Fetching full text for every candidate, local sources first.")
+    # Queue at most two jobs per domain so a busy site cannot occupy idle workers.
+    texts = {}
+    pending = {}
+    with ThreadPoolExecutor(max_workers=min(MAX_DOWNLOADS, len(ordered))) as pool:
+        def submit_next(domain):
+            idx = queues[domain].popleft()
+            url = str(candidates_df.iloc[idx].get("url", ""))
+            future = pool.submit(get_article_text, url, include_metadata=False)
+            pending[future] = (domain, idx)
 
-    to_fetch = ordered
-    rows: list[dict] = []
+        for domain, queue in queues.items():
+            for _ in range(min(MAX_PER_DOMAIN, len(queue))):
+                submit_next(domain)
 
-    for n, idx in enumerate(to_fetch, start=1):
-        row    = candidates_df.iloc[idx]
-        url    = str(row.get("url", ""))
-        title  = str(row.get("title", ""))
-        domain = str(row.get("domain", ""))
-        tag    = "local" if is_local(idx) else "non-local"
+        while pending:
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                domain, idx = pending.pop(future)
+                text, _, _ = future.result()
+                if text and text.strip():
+                    texts[idx] = text
+                if queues[domain]:
+                    submit_next(domain)
 
-        print(f"      [{n}/{len(to_fetch)}] ({tag}) {domain} â€” {title[:55]}...")
-        text, _pub_date, _extracted_title = get_article_text(url)
-
-        if not text or not text.strip():
-            print("           -> dropped: no text retrieved.")
-            continue
-
-        record = row.to_dict()
-        record["row_index"]    = idx
-        record["article_text"] = text
-        record["is_local"]     = is_local(idx)
-        rows.append(record)
-        print(f"           -> {len(text)} characters.")
-
-    if not rows:
-        print("      No candidate yielded usable full text.")
-        return pd.DataFrame()
-
-    print(f"      {len(rows)} candidate(s) have usable full text.")
-    return pd.DataFrame(rows).reset_index(drop=True)
-
+    rows = []
+    for idx in ordered:
+        if idx in texts:
+            record = candidates_df.iloc[idx].to_dict()
+            record.update(row_index=idx, article_text=texts[idx], is_local=is_local(idx))
+            rows.append(record)
+    return pd.DataFrame(rows)

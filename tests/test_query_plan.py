@@ -35,6 +35,8 @@ class CoveragePeriodTests(unittest.TestCase):
             result = make_query_plan("article text", "https://example.com", object())
         self.assertEqual(result, valid)
         self.assertEqual(chat.call_count, 2)
+        for call in chat.call_args_list:
+            self.assertEqual(call.kwargs["service_tier"], "fast")
         feedback = chat.call_args.kwargs["user"]
         self.assertIn("both coverage dates are required and must not be null", feedback)
         self.assertIn("Always estimate", feedback)

@@ -4,14 +4,13 @@ import pandas as pd
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from openai import OpenAI
 
-from .config import MODEL_MINI
 from .llm import api_chat, extract_json
 from .prompts import TOPICAL_GATE_FULLTEXT_SYSTEM
 
 # Stage 1 caps extracted article bodies at 8,000 characters, so this passes the
 # complete extracted body to the full-text topical gate.
 GATE_FULLTEXT_CHARS = 8000
-GATE_MAX_WORKERS = 8
+GATE_MAX_WORKERS = 50
 
 
 def topical_gate(base_text: str, fulltext_df: pd.DataFrame,
@@ -54,7 +53,6 @@ def topical_gate(base_text: str, fulltext_df: pd.DataFrame,
                 user=user_prompt,
                 # One candidate per call, so the response should be short.
                 max_tokens=800,
-                model=MODEL_MINI,
                 response_format={"type": "json_object"},
             )
             parsed = json.loads(extract_json(raw))

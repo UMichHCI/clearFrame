@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 from openai import OpenAI
 
+from .config import FAST_TIER
 from .llm import api_chat, extract_json
 from .prompts import QUERY_PLAN_SYSTEM
 
@@ -57,6 +58,7 @@ def make_query_plan(
             system=QUERY_PLAN_SYSTEM,
             user=context + correction,
             max_tokens=700,
+            service_tier=FAST_TIER,
             response_format={"type": "json_object"},
         )
         try:

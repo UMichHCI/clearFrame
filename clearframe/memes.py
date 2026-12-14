@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .config import MODEL_MEMES
+from .config import MODEL_FULL
 from .llm import api_chat, extract_json
 
 CATALOG = json.loads((Path(__file__).resolve().parent.parent / "static" / "meme-templates" / "catalog.json").read_text(encoding="utf-8"))
@@ -175,7 +175,7 @@ def generate_meme_view(data, client):
     payload = {"analysis": prepared, "templates": catalog, "style_examples": STYLE_EXAMPLES}
     item_ids = [item["id"] for item in prepared["items"]]
     raw = api_chat(client, system=MEME_SYSTEM, user=json.dumps(payload, ensure_ascii=False),
-                   model=MODEL_MEMES, max_tokens=4800, response_format=_response_format(item_ids),
+                   model=MODEL_FULL, max_tokens=4800, response_format=_response_format(item_ids),
                    retry_rate_limits=False)
     try:
         return validate_generated_response(json.loads(extract_json(raw)), prepared)

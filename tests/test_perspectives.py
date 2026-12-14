@@ -81,7 +81,7 @@ class MapConversationTests(unittest.TestCase):
         with patch("clearframe.perspectives.api_chat", return_value=json.dumps(draft)) as api:
             view = generate_perspective_map(results([]), object())
         api.assert_called_once()
-        self.assertEqual(api.call_args.kwargs["model"], "gpt-6.1-sol")
+        self.assertEqual(api.call_args.kwargs["model"], "gpt-6.2-sol")
         self.assertEqual(view["questions"][0]["turns"], draft["turns"])
 
     def test_bad_citations_and_reply_metadata_keep_the_turn_text(self):

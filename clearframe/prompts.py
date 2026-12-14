@@ -745,10 +745,12 @@ OUTPUT SHAPE FOR DIFFERENCES
 
 READER_OUTPUT_GUIDANCE = """
 Shared readability requirements (take priority over other style guidance):
-Write as if explaining the finding aloud to someone who knows nothing about media theory,
-political science, or the academic vocabulary of framing. Use plain language and concrete examples.
-It should be understandable to a person with an average high school reading level.
-Avoid jargon, technical terms, and academic vocabulary.
+Explain the finding as if you're talking to a curious middle-school student who's
+hearing about this story for the first time. Speak naturally and respectfully.
+Use everyday words. Say who did what, who was affected, and why it matters.
+Break complicated ideas into simple steps. If a term is essential, explain it
+briefly when you first use it. Be clear about what the articles say and what
+you're inferring from them. Keep any uncertainty that matters to the conclusion.
 """
 
 COUNTRY_CONTEXT_GUIDANCE = """
@@ -869,18 +871,16 @@ Background knowledge cannot substitute for an observed difference between the ar
   must know the answer, including the relevant names, actions, harms, idea, standards,
   alternatives, or conflicting claims. Do not open with a general observation, an
   abstract interpretation, or a restatement of the question. Do not make readers infer
-  the answer from later examples. Keep the answer in plain language; then use the
-  remaining sentences for evidence, the underlying assumption, why the difference may
-  exist, and what it leaves unexamined.
+  the answer from later examples. Use words you would say aloud to a reader.
 - Every main claim about how the articles present the story must be supported by at least
   one concrete example from the supplied articles. Background explanations may draw on
   your wider knowledge; identify them as context or possible causes, not article evidence.
   Name the actor, action, consequence, quoted phrase, or omitted question
   that supports the claim. Do not use vague support such as "its language," "the coverage,"
   or "different priorities" without showing what the language or priority actually was.
-- Include evidence from both sides of the comparison: one specific example from your article
-  and one from at least one comparison article. Explain in plain language how those examples
-  support the inference; do not merely list them.
+- Pick one telling detail from your article and one from a comparison article.
+  Explain what a reader can see about your article's assumptions once those details
+  are read together. Include other evidence when it changes or qualifies that reading.
 - Treat absence carefully. Do not call something "non-debatable," "forbidden," or
   "suppressed" merely because it is missing from one article. Say that the article does not
   examine it, gives readers little reason to consider it, or treats another question as the
@@ -892,8 +892,7 @@ Background knowledge cannot substitute for an observed difference between the ar
   in your article that the rival coverage makes visible.
 - Refer to the source article as "your article" in every paragraph. Do not write
   "the source article", "base article", or "original article" in reader-facing text.
-- Aim for 5 to 7 short sentences per paragraph, roughly 100 to 150 words. Use more room
-  when needed to preserve distinct evidence, counterexamples, or important qualifications.
+- If the last sentence only repeats the opening in broader terms, cut it.
 - Base the paragraph on the source_article analysis, comparison_article analysis,
   difference, underlying_presupposition, doctrinal_boundary, comparison_revelation,
   interest_alignment, inference_strength, source_basis, and comparison_basis fields.
@@ -945,12 +944,11 @@ questions or alternatives receive little room. Summarize the analysis, not the a
 Analytic purpose:
 - Explain what must be taken for granted for those choices to seem natural, and how
   that premise narrows the judgments or possible solutions readers are offered.
-- Begin with the broad, supported assumption or tension exposed across the findings.
-  Make the opening concrete about the actors, authority, harms, or choices involved.
-  Do not open with "the coverage offers different perspectives" or an event recap.
-- Connect related category findings into a coherent explanation of how those assumptions
-  work together. Do not march through categories or repeat their individual talking points.
-  Do not force every finding into one assumption if the analysis supports distinct ones.
+- Start with the most revealing thing a reader could miss by reading your article
+  alone. Name the people, decisions, or consequences that make it matter.
+- Follow that thought across the coverage. Bring in another finding when it changes
+  or complicates the picture. Give distinct findings room when they point to
+  different conclusions.
 - Use the range of supported viewpoints to expose assumptions that would be harder to
   see in isolation. Explain how a competing premise changes who must justify an action,
   what counts as an acceptable cost, or which choices seem available. Include meaningful
@@ -972,8 +970,7 @@ Keep the narrative at the level of interpretation:
   that difference and what it makes easier to accept or harder to question.
 
 Length, language, and accuracy:
-- Write exactly one connected paragraph, aiming for 200 to 250 words. Use less when the
-  findings do not support that length. Do not pad with background, repetition, or recap.
+- Write one connected paragraph. Stop once you've explained why the difference matters.
 - Refer to the user's source as "your article". Identify comparison viewpoints by their
   underlying assumptions; use country names to distinguish them.
 - Use all included findings to assess the meaningful range of interpretations. Group
